@@ -11,6 +11,7 @@
 		scrollToImmediately
 	} from '#lib/scroll/scroll.ts';
 	import { createHeroScene } from './scene';
+	import { getTunnelBurst, type TunnelTransition } from './tunnel';
 
 	let { model }: { model: GLTF } = $props();
 
@@ -21,11 +22,13 @@
 	onMount(() => {
 		gsap.registerPlugin(ScrollTrigger);
 
+		const page = section.closest('main') ?? section;
 		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+		type Phase = 'opening' | 'ready' | 'entering' | 'content' | 'leaving';
 		type HeroHmrState = {
 			introFinished: boolean;
-			phase: 'opening' | 'ready' | 'entering' | 'experience' | 'leaving';
+			phase: Phase;
 		};
 
 		const hmrData = import.meta.hot?.data as { heroState?: HeroHmrState } | undefined;
@@ -53,69 +56,64 @@
 			return t * t * (3 - 2 * t);
 		}
 
-		function getExperience(): HTMLElement | null {
-			return document.getElementById('experience');
-		}
-
-		type Phase = 'opening' | 'ready' | 'entering' | 'experience' | 'leaving';
-
 		let phase: Phase = 'opening';
 
 		const openingState = {
 			progress: 0
 		};
 
-		const transitionState = {
+		const transitionState: TunnelTransition = {
 			zoom: 0,
 			tunnelProgress: 0,
-			cover: 0,
-			reveal: 0
+			exitProgress: 0,
+			backgroundOpacity: 1
 		};
 
 		let openingTrigger: ScrollTrigger | null = null;
 		let scrollContext: ReturnType<typeof gsap.context> | undefined;
 		let releaseBoundaryScroll: (() => void) | undefined;
-		let waitingForExperienceGesture = false;
+		let waitingForContentGesture = false;
 		let boundaryRefreshFrame = 0;
 
 		function renderTransition() {
 			const motion = phase === 'entering' || phase === 'leaving' ? phase : 'normal';
 			updateTransition(transitionState, motion);
 
-			const root = document.documentElement;
+			const decorationOpacity = 1 - smoothstep(0.08, 0.7, transitionState.zoom);
+			const { exitProgress } = transitionState;
+			const burst = getTunnelBurst(exitProgress);
+			const contentReveal = smoothstep(0.03, 0.48, exitProgress);
+			const videoReveal = smoothstep(0.05, 0.56, exitProgress);
+			const titleScale = MathUtils.lerp(0.9, 1, burst);
 
-			root.style.setProperty('--experience-background-opacity', String(transitionState.cover));
+			section.style.setProperty('--hero-decoration-opacity', String(decorationOpacity));
+			heroCanvas.style.visibility = phase === 'content' ? 'hidden' : '';
 
-			root.style.setProperty('--experience-reveal', String(transitionState.reveal));
-
-			root.style.setProperty(
-				'--experience-pointer-events',
-				transitionState.reveal >= 0.99 ? 'auto' : 'none'
+			page.style.setProperty('--content-reveal', String(contentReveal));
+			page.style.setProperty('--intro-video-reveal', String(videoReveal));
+			page.style.setProperty('--intro-title-scale', String(titleScale));
+			page.style.setProperty(
+				'--intro-description-reveal',
+				String(smoothstep(0.32, 0.83, exitProgress))
 			);
+
+			page.style.setProperty('--content-pointer-events', contentReveal >= 0.99 ? 'auto' : 'none');
 		}
 
 		const zoomDuration = 0.9;
-		const tunnelDuration = 1.1;
-		const experienceStart = tunnelDuration + 0.3;
+		const handoffStart = zoomDuration + 0.06;
 		const transition = gsap.timeline({
 			paused: true,
 
 			onUpdate: () => {
-				if (phase === 'leaving') {
-					// Hero로 돌아갈 때는 별이 모두 빠져나간 뒤의 정지 구간을 건너뛴다.
-					const time = transition.time();
-					if (time > tunnelDuration && time < experienceStart) {
-						transition.time(tunnelDuration, true);
-					}
-				}
 				renderTransition();
 				saveHmrState();
 			},
 
 			onComplete: () => {
-				phase = 'experience';
+				phase = 'content';
 				heroInput.consumeGesture();
-				waitingForExperienceGesture = Boolean(releaseBoundaryScroll);
+				waitingForContentGesture = Boolean(releaseBoundaryScroll);
 				renderTransition();
 				saveHmrState();
 			},
@@ -141,7 +139,7 @@
 				transitionState,
 				{
 					tunnelProgress: 1,
-					duration: tunnelDuration,
+					duration: zoomDuration,
 					ease: 'none'
 				},
 				0
@@ -149,21 +147,21 @@
 			.to(
 				transitionState,
 				{
-					cover: 1,
-					duration: 0.24,
-					ease: 'sine.inOut'
+					exitProgress: 1,
+					duration: 0.86,
+					ease: 'none',
+					onStart: () => {
+						if (phase === 'entering') {
+							section.dispatchEvent(new Event('hero-reveal-start', { bubbles: true }));
+						}
+					}
 				},
-				experienceStart
+				handoffStart
 			)
 			.to(
 				transitionState,
-				{
-					reveal: 1,
-					duration: 0.32,
-					ease: 'power2.out',
-					onStart: () => getExperience()?.dispatchEvent(new Event('experience-reveal-start'))
-				},
-				experienceStart + 0.08
+				{ backgroundOpacity: 0, duration: 0.72, ease: 'sine.inOut' },
+				handoffStart
 			);
 
 		function saveHmrState() {
@@ -196,9 +194,9 @@
 			release?.();
 		}
 
-		function enterExperience() {
-			if (!introFinished || !openingTrigger || !getExperience()) return;
-			if (phase === 'entering' || phase === 'experience') return;
+		function enterContent() {
+			if (!introFinished || !openingTrigger) return;
+			if (phase === 'entering' || phase === 'content') return;
 
 			phase = 'entering';
 			holdBoundary();
@@ -215,20 +213,20 @@
 			phase = 'leaving';
 			holdBoundary();
 
-			getExperience()?.dispatchEvent(new Event('experience-reveal-leave'));
+			section.dispatchEvent(new Event('hero-reveal-leave', { bubbles: true }));
 			renderTransition();
 			transition.timeScale(1.35).reverse();
 		}
 
 		function handleDirection(direction: 1 | -1, isNewGesture: boolean) {
-			if (!introFinished || reducedMotion || !openingTrigger || !getExperience()) return false;
-			if (waitingForExperienceGesture) return true;
+			if (!introFinished || reducedMotion || !openingTrigger) return false;
+			if (waitingForContentGesture) return true;
 			if (phase === 'entering' || phase === 'leaving') return true;
 
 			if (phase === 'ready') {
 				if (!isNewGesture) return true;
 				if (direction > 0) {
-					enterExperience();
+					enterContent();
 					return true;
 				}
 				phase = 'opening';
@@ -236,7 +234,7 @@
 				return false;
 			}
 
-			if (phase !== 'experience' || (!releaseBoundaryScroll && isScrollLocked())) return false;
+			if (phase !== 'content' || (!releaseBoundaryScroll && isScrollLocked())) return false;
 			if (!releaseBoundaryScroll && Math.abs(window.scrollY - scrollBoundary()) > 3) return false;
 
 			if (direction < 0) {
@@ -260,8 +258,8 @@
 
 		const heroInput = bindScrollInput({
 			onNewGesture() {
-				if (!waitingForExperienceGesture) return;
-				waitingForExperienceGesture = false;
+				if (!waitingForContentGesture) return;
+				waitingForContentGesture = false;
 				releaseBoundary();
 			},
 			handleDirection,
@@ -271,10 +269,10 @@
 				const end = openingTrigger.end;
 
 				if (phase === 'opening' && delta > 0 && y < end && y + delta >= end) {
-					return { position: end, stop: enterExperience };
+					return { position: end, stop: enterContent };
 				}
 				if (
-					phase === 'experience' &&
+					phase === 'content' &&
 					!isScrollLocked() &&
 					delta < 0 &&
 					(Math.abs(y - end) <= 3 || (y > end && y + delta <= end))
@@ -317,12 +315,12 @@
 
 						onLeave: (self) => {
 							openingTrigger = self;
-							if (!restoring && phase === 'opening') enterExperience();
+							if (!restoring && phase === 'opening') enterContent();
 						},
 
 						onEnterBack: (self) => {
 							openingTrigger = self;
-							if (!restoring && phase === 'experience' && !isScrollLocked()) holdForReturn();
+							if (!restoring && phase === 'content' && !isScrollLocked()) holdForReturn();
 						},
 
 						invalidateOnRefresh: true
@@ -344,14 +342,14 @@
 				const end = openingTrigger.end;
 				const y = window.scrollY;
 				const isAtBoundary = Math.abs(y - end) <= 4;
-				const wasEnteringExperience =
-					savedState?.phase === 'entering' || savedState?.phase === 'experience';
-				const restoreExperience = y > end + 4 || (isAtBoundary && wasEnteringExperience);
+				const wasEnteringContent =
+					savedState?.phase === 'entering' || savedState?.phase === 'content';
+				const restoreContent = y > end + 4 || (isAtBoundary && wasEnteringContent);
 
-				if (restoreExperience) {
+				if (restoreContent) {
 					releaseBoundary();
 					setLidProgress(1);
-					phase = 'experience';
+					phase = 'content';
 					transition.pause().progress(1, true);
 				} else if (y >= end - 4) {
 					transition.pause().progress(0, true);
@@ -469,7 +467,7 @@
 		function tick(_time: number, deltaMs: number) {
 			if (disposed || !isVisible || !hasCanvasSize) return;
 
-			if (phase === 'experience') return;
+			if (phase === 'content') return;
 
 			// 첫 WebGL 프레임을 숨긴 채 그리고, 프레임 지연으로 페이드가 건너뛰지 않게 한다.
 			if (introTimeline && !introFinished && introFrameRendered) {
@@ -505,43 +503,49 @@
 
 			heroScene.dispose();
 
-			const root = document.documentElement;
-			root.style.removeProperty('--experience-background-opacity');
-			root.style.removeProperty('--experience-reveal');
-			root.style.removeProperty('--experience-pointer-events');
+			section.style.removeProperty('--hero-decoration-opacity');
+			heroCanvas.style.removeProperty('visibility');
+			page.style.removeProperty('--content-reveal');
+			page.style.removeProperty('--content-pointer-events');
+			page.style.removeProperty('--intro-video-reveal');
+			page.style.removeProperty('--intro-title-scale');
+			page.style.removeProperty('--intro-description-reveal');
 		};
 	});
 </script>
 
 <section class="hero" bind:this={section}>
 	<div class="hero-layout">
-		<div class="hero-glow" bind:this={glow}></div>
+		<div class="hero-decoration">
+			<div class="hero-glow" bind:this={glow}></div>
 
-		<div class="hero-content">
-			<h1>
-				모든 아이디어의 시작부터<br />
-				사용자에게 닿는 순간까지
-			</h1>
+			<div class="hero-content">
+				<h1>
+					모든 아이디어의 시작부터<br />
+					사용자에게 닿는 순간까지
+				</h1>
+			</div>
+
+			<div class="hero-meta text-eyebrow">
+				<span>DESIGNED TO MATTER.</span>
+				<span>SCROLL TO EXPLORE ↓</span>
+			</div>
 		</div>
 
 		<div class="hero-canvas" bind:this={heroCanvas}></div>
-
-		<div class="hero-meta text-eyebrow">
-			<span>DESIGNED TO MATTER.</span>
-			<span>SCROLL TO EXPLORE ↓</span>
-		</div>
 	</div>
 </section>
 
 <style>
 	.hero {
 		position: relative;
-		height: 240svh;
+		height: var(--hero-height, 240svh);
 	}
 
 	.hero-layout {
 		position: sticky;
 		top: 0;
+		z-index: 1;
 
 		display: flex;
 		width: 100%;
@@ -550,9 +554,15 @@
 		overflow: hidden;
 		align-items: center;
 		justify-content: center;
+	}
 
-		isolation: isolate;
-		background: var(--background);
+	.hero-decoration {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		opacity: var(--hero-decoration-opacity, 1);
 	}
 
 	.hero-glow {

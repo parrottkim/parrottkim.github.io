@@ -20,6 +20,7 @@ type ScreenPose = {
 const MOBILE_VIEW_MIN_WIDTH = 360;
 const MOBILE_VIEW_MAX_WIDTH = 768;
 const MOBILE_VIEW_MIN_ZOOM = 0.64;
+const TUNNEL_SCREEN_LAYER = 1;
 
 export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 	let disposed = false;
@@ -180,8 +181,20 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 			screenMaterial = new THREE.MeshBasicMaterial({
 				color: 0x030504,
 				toneMapped: false,
+				transparent: true,
 				side: THREE.FrontSide
 			});
+			screenMaterial.onBeforeCompile = (shader) => {
+				// 렌더 타깃의 premultiplied RGB를 색 공간 변환 전 원래 색으로 되돌린다.
+				shader.fragmentShader = shader.fragmentShader.replace(
+					'#include <map_fragment>',
+					`#include <map_fragment>
+						#ifdef USE_MAP
+							diffuseColor.rgb /= max(diffuseColor.a, 0.0001);
+						#endif`
+				);
+			};
+			screenSurface.layers.enable(TUNNEL_SCREEN_LAYER);
 
 			const previousMaterial = screenSurface.material;
 			const previousMaterials = Array.isArray(previousMaterial)
@@ -205,8 +218,6 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 		screenMaterial.needsUpdate = true;
 	}
 
-	let themeObserver: MutationObserver | undefined;
-
 	function updateTheme() {
 		const isDark = document.documentElement.dataset.theme === 'dark';
 
@@ -227,7 +238,7 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 	}
 
 	updateTheme();
-	themeObserver = new MutationObserver(updateTheme);
+	const themeObserver = new MutationObserver(updateTheme);
 	themeObserver.observe(document.documentElement, {
 		attributes: true,
 		attributeFilter: ['data-theme']
@@ -290,7 +301,12 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 
 	let lidProgress = 1;
 	let tunnelMotion: TunnelMotion = 'normal';
-	let tunnelTransition: TunnelTransition = { zoom: 0, tunnelProgress: 0 };
+	let tunnelTransition: TunnelTransition = {
+		zoom: 0,
+		tunnelProgress: 0,
+		exitProgress: 0,
+		backgroundOpacity: 1
+	};
 	let screenPose: ScreenPose | null = null;
 
 	function measureScreenPose(): ScreenPose | null {
@@ -340,9 +356,13 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 	}
 
 	function updateTransition(state: TunnelTransition, motion: TunnelMotion) {
-		const { zoom } = state;
+		const { zoom, backgroundOpacity } = state;
 		tunnelTransition = state;
 		tunnelMotion = motion;
+		// 화면이 뷰포트를 채운 후에는 투명한 화면 뒤로 노트북 상판이 비치지 않게 한다.
+		camera.layers.set(
+			screenMaterial?.map && zoom >= 1 && backgroundOpacity < 1 ? TUNNEL_SCREEN_LAYER : 0
+		);
 		camera.position.copy(initialCameraPosition);
 		camera.quaternion.copy(initialCameraQuaternion);
 		camera.updateMatrixWorld(true);
@@ -414,7 +434,7 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 
 	function dispose() {
 		disposed = true;
-		themeObserver?.disconnect();
+		themeObserver.disconnect();
 		screenMaterial?.dispose();
 		tunnel?.dispose();
 		for (const material of modelMaterials) material.dispose();

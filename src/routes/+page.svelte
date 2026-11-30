@@ -2,8 +2,11 @@
 	import { onMount } from 'svelte';
 	import { loadResources, models } from '#lib/resources/index.ts';
 	import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-	import Experience from '#lib/features/experience/Experience.svelte';
+	import About from '#lib/features/about/About.svelte';
 	import Hero from '#lib/features/hero/Hero.svelte';
+	import Intro from '#lib/features/intro/Intro.svelte';
+	import Manifesto from '#lib/features/manifesto/Manifesto.svelte';
+	import Principles from '#lib/features/principles/Principles.svelte';
 
 	let macbook = $state<GLTF | undefined>(undefined);
 
@@ -79,9 +82,36 @@
 	<meta name="description" content="소프트웨어 엔지니어 김현진의 포트폴리오" />
 </svelte:head>
 
-<main>
+<main class:loaded={Boolean(macbook)}>
 	{#if macbook}
 		<Hero model={macbook} />
-		<Experience />
+		<Intro />
+		<Principles />
+		<Manifesto />
+		<About />
 	{/if}
 </main>
+
+<style>
+	main {
+		--hero-height: 240svh;
+		--principles-gap: clamp(7rem, 12vw, 20rem);
+	}
+
+	main.loaded {
+		padding-block-end: 12svh;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		main.loaded {
+			min-block-size: calc(var(--hero-height) + 100svh);
+		}
+
+		main > :global(.portfolio-section) {
+			position: relative;
+			z-index: 4;
+			opacity: var(--content-reveal, 0);
+			pointer-events: var(--content-pointer-events, none);
+		}
+	}
+</style>

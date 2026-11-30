@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
-const STAR_COUNT = 350;
+const STAR_COUNT = 520;
 const STAR_COLOR_COUNT = 4;
 const MIN_STAR_SPEED = 0.08;
 const MAX_STAR_SPEED = 0.22;
+const STAR_FADE_DURATION = 0.55;
 
 type Star = {
 	angle: number;
@@ -13,7 +14,7 @@ type Star = {
 	speed: number;
 	width: number;
 	colorIndex: number;
-	appearDepth: number;
+	age: number;
 	active: boolean;
 };
 
@@ -27,14 +28,21 @@ function smoothstep(start: number, end: number, value: number) {
 	return t * t * (3 - 2 * t);
 }
 
+export function getTunnelBurst(exitProgress: number) {
+	return smoothstep(0.28, 0.96, exitProgress);
+}
+
 function resetStar(star: Star, initial = false) {
 	star.angle = random(0, Math.PI * 2);
 	star.lane = random(0.28, 1.15);
-	star.depth = initial ? random(0.07, 1) : 1;
+	// 깊이 대신 화면에 투영된 면적을 기준으로 별의 시작점을 고른다.
+	const edgeFactor = Math.max(Math.abs(Math.cos(star.angle)), Math.abs(Math.sin(star.angle)));
+	const radius = Math.sqrt(random(0.015, initial ? 1 : 0.7)) / edgeFactor;
+	star.depth = Math.min(1, 1 / (0.72 + radius / (star.lane * 0.28)));
 	star.transitionVisible = true;
 	star.speed = random(MIN_STAR_SPEED, MAX_STAR_SPEED);
 	star.width = random(0.0025, 0.0065);
-	star.appearDepth = random(0.68, 0.92);
+	star.age = initial ? STAR_FADE_DURATION : 0;
 	star.active = true;
 }
 
@@ -42,6 +50,8 @@ export type TunnelMotion = 'normal' | 'entering' | 'leaving';
 export type TunnelTransition = {
 	zoom: number;
 	tunnelProgress: number;
+	exitProgress: number;
+	backgroundOpacity: number;
 };
 
 export function createTunnel(aspect: number) {
@@ -72,6 +82,7 @@ export function createTunnel(aspect: number) {
 		uniforms: {
 			uOpacity: { value: 1 },
 			uTransitionOpacity: { value: 1 },
+			uTrailMix: { value: 0 },
 			uBurst: { value: 0 },
 			uCenterScale: { value: 1 }
 		},
@@ -80,10 +91,12 @@ export function createTunnel(aspect: number) {
 			varying vec2 vUv;
 			varying vec3 vColor;
 			varying vec2 vTunnelPosition;
+			varying float vStretch;
 
 			void main() {
 				vUv = uv;
 				vColor = instanceColor;
+				vStretch = length(instanceMatrix[0].xyz) / max(length(instanceMatrix[1].xyz), 0.0001);
 
 				vec4 tunnelPosition = instanceMatrix * vec4(position, 1.0);
 				vTunnelPosition = tunnelPosition.xy;
@@ -94,42 +107,38 @@ export function createTunnel(aspect: number) {
 		fragmentShader: `
 			uniform float uOpacity;
 			uniform float uTransitionOpacity;
+			uniform float uTrailMix;
 			uniform float uBurst;
 			uniform float uCenterScale;
 
 			varying vec2 vUv;
 			varying vec3 vColor;
 			varying vec2 vTunnelPosition;
+			varying float vStretch;
 
 			void main() {
-				// 별 궤적의 양 끝을 부드럽게 처리
-				float tail = smoothstep(
-					0.0,
-					mix(0.22, 0.8, uBurst),
-					vUv.x
-				);
+				float stretch = max(1.0, vStretch);
+				float headCenter = mix(0.5, 1.0 - 0.5 / stretch, uTrailMix);
+				float pointRadius = length(vec2((vUv.x - headCenter) * stretch, vUv.y - 0.5));
+				float core = 1.0 - smoothstep(0.16, 0.34, pointRadius);
+				float glow = 1.0 - smoothstep(0.20, 0.50, pointRadius);
+				float point = 0.78 * core + 0.22 * glow;
 
-				float head = 1.0 - smoothstep(
-					mix(0.82, 0.94, uBurst),
-					1.0,
-					vUv.x
-				);
-
-				float edge = 1.0 - smoothstep(
-					0.08,
-					0.5,
-					abs(vUv.y - 0.5)
-				);
+				// 둥근 머리 뒤로 폭과 밝기가 점차 줄어드는 꼬리.
+				float along = smoothstep(0.0, headCenter, vUv.x);
+				float tailWidth = mix(0.08, 0.38, along);
+				float tailEdge = 1.0 - smoothstep(tailWidth * 0.25, tailWidth, abs(vUv.y - 0.5));
+				float tail = along * along * tailEdge * (1.0 - smoothstep(headCenter, 1.0, vUv.x));
+				float tailOpacity = mix(0.42, 0.7, sqrt(uBurst));
 				float centerFade = smoothstep(0.035, 0.28, length(vTunnelPosition) / uCenterScale);
+				float shape = max(point, tail * uTrailMix * tailOpacity);
 
 				float alpha =
-					head *
-					tail *
-					edge *
+					shape *
 					centerFade *
 					uOpacity *
 					uTransitionOpacity *
-					mix(1.0, 1.38, uBurst);
+					mix(1.0, 1.18, uBurst);
 
 				if (alpha < 0.01) discard;
 
@@ -162,7 +171,7 @@ export function createTunnel(aspect: number) {
 			speed: 0,
 			width: 0,
 			colorIndex: Math.floor(Math.random() * STAR_COLOR_COUNT),
-			appearDepth: 0,
+			age: 0,
 			active: true
 		};
 
@@ -172,6 +181,8 @@ export function createTunnel(aspect: number) {
 
 	const dummy = new THREE.Object3D();
 	const color = new THREE.Color();
+	const backgroundColor = new THREE.Color();
+	const previousClearColor = new THREE.Color();
 
 	const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -198,13 +209,10 @@ export function createTunnel(aspect: number) {
 
 		const opacity = Number.parseFloat(styles.getPropertyValue('--hero-tunnel-opacity'));
 
-		scene.background = new THREE.Color(readColor('--hero-tunnel-background', '#000000'));
+		backgroundColor.set(readColor('--hero-tunnel-background', '#000000'));
 
 		material.blending = isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
-
 		material.uniforms.uOpacity.value = Number.isFinite(opacity) ? opacity : 1;
-
-		material.needsUpdate = true;
 
 		for (let i = 0; i < stars.length; i++) {
 			mesh.setColorAt(i, color.set(palette[stars[i].colorIndex]));
@@ -227,20 +235,16 @@ export function createTunnel(aspect: number) {
 		delta: number,
 		baseSpeedMultiplier: number,
 		motion: TunnelMotion,
-		tunnelProgress: number,
+		trailMix: number,
+		exitProgress: number,
 		firstPass: number,
 		burst: number
 	) {
 		const isEntering = motion === 'entering';
-		const firstPassBoost = 1 + 1.6 * firstPass;
-		const trailBlend = smoothstep(0, 0.24, tunnelProgress);
-		const maxZoomTrailLength = THREE.MathUtils.lerp(0.32, 0.68, burst);
+		const maxTrailStretch = THREE.MathUtils.lerp(3.8, 9.5, Math.sqrt(burst));
 		const radiusScale = 1 + 0.48 * burst;
 		const outsideLimit = 1.25 + 0.35 * burst;
-		const exitProgress = isEntering
-			? THREE.MathUtils.clamp((tunnelProgress - 0.72) / 0.28, 0, 1)
-			: 0;
-		const exitSweep = exitProgress * exitProgress;
+		const exitSweep = isEntering ? smoothstep(0.18, 1, exitProgress) ** 2 : 0;
 
 		for (let i = 0; i < stars.length; i++) {
 			const star = stars[i];
@@ -256,13 +260,16 @@ export function createTunnel(aspect: number) {
 
 			const speedRatio = (star.speed - MIN_STAR_SPEED) / (MAX_STAR_SPEED - MIN_STAR_SPEED);
 			const baseSpeed = star.speed * baseSpeedMultiplier;
-			let speed = baseSpeed;
+			const idleSpeed = baseSpeed * 2.8 * star.depth * star.depth;
+			let speed = idleSpeed;
 			if (isEntering) {
 				// 빠른 별이 먼저 빠져나가고, 후반에는 느린 별의 가속 폭이 더 커진다.
 				const exitSpeed = THREE.MathUtils.lerp(0.85, 1.44, speedRatio);
-				speed = THREE.MathUtils.lerp(baseSpeed * firstPassBoost, exitSpeed, burst);
+				const approachSpeed = idleSpeed + baseSpeed * firstPass * 0.65;
+				speed = THREE.MathUtils.lerp(approachSpeed, exitSpeed, burst);
 			}
 			star.depth -= speed * delta;
+			star.age = Math.min(STAR_FADE_DURATION, star.age + delta);
 
 			// 카메라에 가까워진 별 처리
 			if (star.depth <= 0.04) {
@@ -297,9 +304,7 @@ export function createTunnel(aspect: number) {
 				continue;
 			}
 
-			// 별마다 다른 깊이에서 부드럽게 등장
-			// 특정 반경에 별이 모이는 현상 방지
-			const appear = 1 - smoothstep(star.appearDepth - 0.12, star.appearDepth + 0.12, star.depth);
+			const appear = smoothstep(0, STAR_FADE_DURATION, star.age);
 
 			if (appear <= 0.001) {
 				star.active = true;
@@ -310,26 +315,27 @@ export function createTunnel(aspect: number) {
 			star.active = true;
 
 			const direction = Math.atan2(y, x);
+			const thickness = THREE.MathUtils.clamp(star.width / star.depth, 0.005, 0.035);
+			const pointSize = thickness * Math.sqrt(appear);
+			let length = pointSize;
 
-			const trailProjection = (0.15 * radiusScale) / (star.depth * star.depth);
-			let length = THREE.MathUtils.clamp(baseSpeed * trailProjection, 0.028, 0.32);
-
-			if (isEntering) {
+			if (trailMix > 0) {
 				// 확대 중에는 빠른 별이 짧게 스치고 느린 별의 꼬리가 길게 남는다.
+				const trailProjection = (0.15 * radiusScale) / (star.depth * star.depth);
 				const trailScale = THREE.MathUtils.lerp(1, 0.35, speedRatio);
+				const stretchLimit = maxTrailStretch * THREE.MathUtils.lerp(1, 0.7, speedRatio);
 				const averageSpeed = (MIN_STAR_SPEED + MAX_STAR_SPEED) / 2;
-				const zoomLength = THREE.MathUtils.clamp(
-					averageSpeed * (speed / star.speed) * trailProjection,
-					0.028,
-					maxZoomTrailLength
+				const zoomLength = averageSpeed * (speed / star.speed) * trailProjection;
+				const trailLength = THREE.MathUtils.clamp(
+					zoomLength * trailScale * appear,
+					pointSize,
+					pointSize * stretchLimit
 				);
 
-				length = THREE.MathUtils.lerp(length, zoomLength * trailScale, trailBlend);
+				length = THREE.MathUtils.lerp(pointSize, trailLength, trailMix);
 			}
 
-			const thickness = THREE.MathUtils.clamp(star.width / star.depth, 0.005, 0.035);
-			const trailLength = length * appear;
-			const trailOffset = 0.38 * burst * trailLength;
+			const trailOffset = 0.38 * burst * length;
 
 			dummy.position.set(
 				x - Math.cos(direction) * trailOffset,
@@ -338,7 +344,7 @@ export function createTunnel(aspect: number) {
 			);
 			dummy.rotation.set(0, 0, direction);
 
-			dummy.scale.set(trailLength, thickness * Math.sqrt(appear), 1);
+			dummy.scale.set(length, pointSize, 1);
 
 			dummy.updateMatrix();
 
@@ -352,7 +358,7 @@ export function createTunnel(aspect: number) {
 		renderer: THREE.WebGLRenderer,
 		baseSpeedMultiplier: number,
 		motion: TunnelMotion,
-		{ zoom, tunnelProgress }: TunnelTransition
+		{ zoom, tunnelProgress, exitProgress, backgroundOpacity }: TunnelTransition
 	) {
 		const now = performance.now();
 
@@ -371,7 +377,7 @@ export function createTunnel(aspect: number) {
 			if (motion === 'entering') {
 				for (const star of stars) {
 					// 진입 시작 시 표시된 별만 유지
-					star.transitionVisible = star.active && star.depth < star.appearDepth + 0.12;
+					star.transitionVisible = star.active && star.age > 0.04;
 				}
 			} else if (motion === 'leaving') {
 				for (const star of stars) {
@@ -386,27 +392,40 @@ export function createTunnel(aspect: number) {
 		material.uniforms.uTransitionOpacity.value = returnOpacity;
 
 		const firstPass = smoothstep(0.08, 0.46, tunnelProgress);
-		const burstProgress = smoothstep(0.52, 0.91, tunnelProgress);
+		const burstProgress = getTunnelBurst(exitProgress);
 		const centerGrowth = 0.4 * firstPass + 0.6 * burstProgress;
 		material.uniforms.uCenterScale.value = THREE.MathUtils.lerp(1, 4.5, centerGrowth);
 
 		const burst = motion === 'entering' ? burstProgress : 0;
+		const trailMix =
+			motion === 'entering'
+				? 0.45 * smoothstep(0.14, 0.65, tunnelProgress) + 0.55 * Math.sqrt(burst)
+				: 0;
+		material.uniforms.uTrailMix.value = trailMix;
 		material.uniforms.uBurst.value = burst;
 		updateStars(
 			reducedMotion ? 0 : delta,
 			baseSpeedMultiplier,
 			motion,
-			tunnelProgress,
+			trailMix,
+			exitProgress,
 			firstPass,
 			burst
 		);
 
 		// 오프스크린 렌더링
 		const previousTarget = renderer.getRenderTarget();
+		renderer.getClearColor(previousClearColor);
+		const previousClearAlpha = renderer.getClearAlpha();
 
 		renderer.setRenderTarget(target);
-		renderer.render(scene, camera);
-		renderer.setRenderTarget(previousTarget);
+		try {
+			renderer.setClearColor(backgroundColor, backgroundOpacity);
+			renderer.render(scene, camera);
+		} finally {
+			renderer.setRenderTarget(previousTarget);
+			renderer.setClearColor(previousClearColor, previousClearAlpha);
+		}
 	}
 
 	function dispose() {
@@ -417,7 +436,7 @@ export function createTunnel(aspect: number) {
 
 	updateTheme(document.documentElement.dataset.theme === 'dark');
 
-	updateStars(0, 1, 'normal', 0, 0, 0);
+	updateStars(0, 1, 'normal', 0, 0, 0, 0);
 
 	return {
 		texture: target.texture,

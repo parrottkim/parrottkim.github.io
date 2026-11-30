@@ -112,10 +112,12 @@ const fragmentShader = /* glsl */ `
 		return clamp((end - start) / (2.0 * radius), 0.0, 1.0);
 	}
 
-	vec2 projectSurveyPlane() {
+	vec2 projectSurveyPlane(out float heightAbovePlane) {
 		// Intersect the camera ray with a horizontal plane independent of the terrain mesh.
+		const float planeHeight = 0.5;
 		vec3 ray = vViewPosition * mat3(viewMatrix);
-		float distanceToPlane = (0.5 - cameraPosition.y) / ray.y;
+		heightAbovePlane = cameraPosition.y + ray.y - planeHeight;
+		float distanceToPlane = (planeHeight - cameraPosition.y) / ray.y;
 		vec3 intersection = cameraPosition + ray * distanceToPlane;
 		return vec2(intersection.x, -intersection.z - uFlightOffset);
 	}
@@ -131,26 +133,36 @@ const fragmentShader = /* glsl */ `
 		float majorFootprint = footprint / 4.0;
 		float majorClarity = 1.0 - smoothstep(0.36, 0.83, majorFootprint);
 		float minorClarity = 1.0 - smoothstep(0.24, 0.64, footprint);
-		float minorLine = filteredStroke(level, footprint, clamp(gradient * 0.50, 0.009, 0.12));
-		float majorLine = filteredStroke(majorLevel, majorFootprint, clamp(gradient * 0.19, 0.008, 0.16));
-		float line = max(minorLine * minorClarity * 0.55, majorLine * majorClarity);
+		float minorLine = filteredStroke(level, footprint, clamp(gradient * 0.58, 0.009, 0.12)) * minorClarity;
+		float majorLine = filteredStroke(majorLevel, majorFootprint, clamp(gradient * 0.31, 0.004, 0.20)) * majorClarity;
 		float majorDistance = abs(fract(majorLevel + 0.5) - 0.5);
-		float halo = (1.0 - smoothstep(0.0, clamp(gradient * 0.68, 0.025, 0.30), majorDistance)) * majorClarity;
+		float innerGlow = 1.0 - smoothstep(0.0, clamp(gradient * 0.58, 0.012, 0.22), majorDistance);
+		float outerGlow = 1.0 - smoothstep(0.0, clamp(gradient * 1.55, 0.030, 0.43), majorDistance);
+		float halo = (0.54 * innerGlow + 0.46 * outerGlow) * majorClarity;
 
-		vec2 surveyPlane = projectSurveyPlane();
+		float heightAbovePlane;
+		vec2 surveyPlane = projectSurveyPlane(heightAbovePlane);
+		float occlusionEdge = clamp(fwidth(heightAbovePlane), 0.012, 0.045);
+		float surveyOccluded = smoothstep(-occlusionEdge, 0.0, heightAbovePlane);
+		float surveyVisibility = mix(1.0, 0.24, surveyOccluded);
 		vec2 map = surveyPlane * 0.5;
-		vec2 gridDistance = abs(fract(map + 0.5) - 0.5);
-		vec2 gridWidth = max(fwidth(map), vec2(0.001));
-		vec2 gridLine = 1.0 - smoothstep(gridWidth * 0.06, gridWidth * 0.72, gridDistance);
-		float grid = max(gridLine.x, gridLine.y);
+		vec2 gridFootprint = fwidth(map);
+		vec2 gridWidth = clamp(gridFootprint * 0.62, 0.003, 0.065);
+		float grid = max(
+			filteredStroke(map.x, gridFootprint.x, gridWidth.x),
+			filteredStroke(map.y, gridFootprint.y, gridWidth.y)
+		);
 
-		vec2 samples = surveyPlane * 6.0;
-		vec2 cell = floor(samples);
-		cell.y = mod(cell.y, 108.0);
-		float scatter = step(0.57, fract(dot(cell, vec2(0.671, 0.413))));
+		// Small dots subdivide each grid square; larger dots mark its corners.
+		vec2 samples = map * 10.0;
 		float sampleSize = length(fwidth(samples));
-		float surveyPoint = (1.0 - smoothstep(0.045, 0.16, length(fract(samples) - 0.5)));
-		surveyPoint *= scatter * (1.0 - smoothstep(0.10, 0.25, sampleSize));
+		float pointEdge = clamp(sampleSize * 0.55, 0.025, 0.115);
+		float pointDistance = length(fract(samples + 0.5) - 0.5);
+		float surveyPoint = 1.0 - smoothstep(max(0.0, 0.125 - pointEdge), 0.125 + pointEdge, pointDistance);
+		surveyPoint *= 1.0 - smoothstep(0.16, 0.39, sampleSize);
+		float nodeEdge = clamp(length(gridFootprint) * 0.65, 0.003, 0.017);
+		float nodeDistance = length(fract(map + 0.5) - 0.5);
+		float surveyNode = 1.0 - smoothstep(0.024 - nodeEdge, 0.024 + nodeEdge, nodeDistance);
 
 		vec3 normal = normalize(vNormal);
 		vec3 light = normalize(vec3(-0.64, 0.70, 0.36));
@@ -175,13 +187,26 @@ const fragmentShader = /* glsl */ `
 		float lightTravel = 0.25 * specular + 0.32 * frontLight + 0.20 * glint + 0.14 * shimmer;
 		float elevationLight = smoothstep(0.18, 1.30, elevation);
 		float energy = clamp(0.27 + 0.27 * diffuse + 0.22 * elevationLight + lightTravel, 0.0, 1.0);
-		float shading = mix(0.13 - 0.10 * diffuse, 0.025 + 0.10 * diffuse, dark);
-		vec3 surface = mix(uSurface, uAccent, shading);
-		vec3 ink = mix(uAccent, uForeground, dark * lightTravel * 0.49);
-		surface = mix(surface, ink, halo * energy * mix(0.09, 0.22, dark));
-		vec3 color = mix(uBase, mix(surface, ink, line * energy), revealed);
-		float survey = grid * mix(0.07, 0.10, dark) + surveyPoint * mix(0.045, 0.07, dark);
-		color = mix(color, uAccent, survey * smoothstep(-0.055, 0.15, surveyFront));
+
+		// Broad patches of reflected light travel with the terrain and repeat with the flight loop.
+		float latitude = vGround.y * 0.34906585;
+		float lightField = 0.5 + 0.31 * cos(0.92 * vGround.x + 2.0 * latitude)
+			+ 0.19 * sin(-0.68 * vGround.x + 3.0 * latitude);
+		float lightPool = min(smoothstep(0.38, 0.91, lightField), 0.08);
+		float primaryWash = lightPool * (0.40 + 0.28 * diffuse + 0.22 * elevationLight + 0.10 * shimmer);
+		vec3 surface = mix(uBase, uSurface, lightPool * (0.20 + 0.40 * diffuse));
+		surface = mix(surface, uAccent, primaryWash * mix(0.16, 0.28, dark));
+
+		vec3 glowInk = mix(uAccent, uForeground, dark * 0.15);
+		vec3 coreInk = mix(uAccent, uForeground, mix(0.12, 0.40 + 0.38 * lightTravel, dark));
+		surface = mix(surface, uAccent, minorLine * energy * 0.55);
+		surface = mix(surface, glowInk, halo * mix(0.20, 0.58, dark) * mix(0.56, 0.93, energy));
+		surface = mix(surface, coreInk, majorLine * mix(0.64, 1.0, energy));
+		vec3 color = mix(uBase, surface, revealed);
+
+		float survey = max(grid * mix(0.11, 0.145, dark), surveyPoint * mix(0.072, 0.10, dark));
+		survey = max(survey, surveyNode * mix(0.22, 0.27, dark));
+		color = mix(color, uAccent, survey * surveyVisibility * smoothstep(-0.055, 0.15, surveyFront));
 
 		gl_FragColor = vec4(color, 1.0);
 		#include <colorspace_fragment>

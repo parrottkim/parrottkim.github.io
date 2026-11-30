@@ -9,9 +9,9 @@ import {
 
 /**
  * Question → Structure → Detail을 한 번의 스크롤 제스처마다 한 단계씩 진행한다.
- * Hero / Manifesto와 같은 scroll.ts의 제스처·잠금 관리자를 공유한다.
+ * Hero와 scroll.ts의 제스처·잠금 관리자를 공유한다.
  */
-export function bindPrinciples(experience: HTMLElement, section: HTMLElement, start: () => number) {
+export function bindPrinciples(page: HTMLElement, section: HTMLElement, start: () => number) {
 	gsap.registerPlugin(ScrollTrigger);
 
 	const label = section.querySelector<HTMLElement>('.principles-label');
@@ -28,7 +28,7 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 		segments.length !== items.length
 	) {
 		console.warn('[Principles] 원칙 항목, 설명, 인디케이터를 확인해주세요.');
-		return { canContinue: () => true, destroy() {} };
+		return;
 	}
 
 	let current = 0;
@@ -38,9 +38,7 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 	let destroyed = false;
 	let ready = false;
 	let anchor = Infinity;
-	let reverseAnchor = Infinity;
 	let refreshFrame = 0;
-	let enteredFromBelow = false;
 	let releaseLock: (() => void) | undefined;
 	let transition: gsap.core.Timeline | undefined;
 	let pendingDirection: 1 | -1 | undefined;
@@ -127,18 +125,17 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 		release?.();
 	}
 
-	function isExperienceVisible() {
-		return Number(document.documentElement.style.getPropertyValue('--experience-reveal')) >= 0.99;
+	function isContentVisible() {
+		return Number(page.style.getPropertyValue('--content-reveal')) >= 0.99;
 	}
 
 	function canCapture() {
-		return ready && !active && !destroyed && !isScrollLocked() && isExperienceVisible();
+		return ready && !active && !destroyed && !isScrollLocked() && isContentVisible();
 	}
 
-	function alignToAnchor(fromBelow: boolean) {
-		const target = (fromBelow ? reverseAnchor : anchor) + (fromBelow ? -1 : 1);
-		if (Number.isFinite(target) && Math.abs(window.scrollY - target) > 0.5) {
-			scrollToImmediately(target);
+	function alignToAnchor() {
+		if (Number.isFinite(anchor) && Math.abs(window.scrollY - anchor) > 0.5) {
+			scrollToImmediately(anchor);
 		}
 	}
 
@@ -146,12 +143,11 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 		if (!canCapture() || (completed && !fromBelow) || suspendedBack) return;
 
 		completed = false;
-		enteredFromBelow = fromBelow;
 		render(fromBelow ? items.length - 1 : 0, true);
 		active = true;
 		releaseLock = lockScroll();
 		input.consumeGesture(); // 경계에 진입한 제스처는 단계 전환에 중복 사용하지 않는다.
-		alignToAnchor(fromBelow);
+		alignToAnchor();
 		entrance.play();
 	}
 
@@ -191,8 +187,8 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 			if (delta > 0 && !completed && !suspendedBack && y <= anchor && y + delta >= anchor) {
 				return { position: anchor, stop: () => hold() };
 			}
-			if (delta < 0 && completed && y >= reverseAnchor && y + delta <= reverseAnchor) {
-				return { position: reverseAnchor, stop: () => hold(true) };
+			if (delta < 0 && completed && y >= anchor && y + delta <= anchor) {
+				return { position: anchor, stop: () => hold(true) };
 			}
 		}
 	});
@@ -202,13 +198,12 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 		transition = undefined;
 		unlock();
 		suspendedBack = false;
-		enteredFromBelow = false;
-		completed = window.scrollY > reverseAnchor + 3;
+		completed = window.scrollY > anchor + 3;
 		render(completed ? items.length - 1 : 0, true);
 		entrance.pause().totalProgress(window.scrollY >= anchor ? 1 : 0, true);
 	}
 
-	function leaveExperience() {
+	function leaveContent() {
 		unlock();
 		entrance.pause().totalProgress(0, true);
 	}
@@ -216,19 +211,21 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 	const trigger = ScrollTrigger.create({
 		trigger: section,
 		start,
-		end: () => start() + Math.max(80, window.innerHeight * 0.1),
-		onEnter: () => {
-			entrance.play();
-			hold();
-		},
-		onEnterBack: () => {
-			entrance.play();
-			if (completed) hold(true);
-		},
-		onUpdate: (self) => {
-			if (self.isActive && self.direction > 0 && !completed && !suspendedBack) hold();
+		// Keep the shared lock position inside the trigger range so both crossings are observable.
+		end: '+=2',
+		onUpdate: ({ direction }) => {
+			if (!ready || active) return;
+			const y = window.scrollY;
+			if (direction > 0 && y >= anchor) {
+				entrance.play();
+				hold();
+			} else if (direction < 0 && y <= anchor && completed) {
+				hold(true);
+			}
 		},
 		onLeaveBack: () => {
+			// A native scroll can cross the whole range before it snaps back to the lock position.
+			if (active && Math.abs(window.scrollY - anchor) <= 0.5) return;
 			entrance.reverse();
 			if (active) unlock();
 			completed = false;
@@ -236,34 +233,31 @@ export function bindPrinciples(experience: HTMLElement, section: HTMLElement, st
 			render(0, true);
 		},
 		onRefresh: (self) => {
-			anchor = self.start;
-			reverseAnchor = self.end;
+			anchor = self.start + 1;
 			if (!active) {
 				if (ready) entrance.pause().totalProgress(window.scrollY >= anchor ? 1 : 0, true);
 				return;
 			}
 			cancelAnimationFrame(refreshFrame);
 			refreshFrame = requestAnimationFrame(() => {
-				if (active) alignToAnchor(enteredFromBelow);
+				if (active) alignToAnchor();
 			});
 		}
 	});
 
-	anchor = trigger.start;
-	reverseAnchor = trigger.end;
+	anchor = trigger.start + 1;
 	ready = true;
 	reset();
 
-	experience.addEventListener('experience-reveal-start', reset);
-	experience.addEventListener('experience-reveal-leave', leaveExperience);
+	page.addEventListener('hero-reveal-start', reset);
+	page.addEventListener('hero-reveal-leave', leaveContent);
 
 	return {
-		canContinue: () => completed && !active,
 		destroy() {
 			destroyed = true;
 			cancelAnimationFrame(refreshFrame);
-			experience.removeEventListener('experience-reveal-start', reset);
-			experience.removeEventListener('experience-reveal-leave', leaveExperience);
+			page.removeEventListener('hero-reveal-start', reset);
+			page.removeEventListener('hero-reveal-leave', leaveContent);
 			entrance.revert();
 			transition?.kill();
 			items.forEach((item) => item.removeAttribute('aria-current'));
