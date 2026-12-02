@@ -1,16 +1,17 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { takeManifestoRenderer } from '#lib/resources/index.ts';
 import { bindManifestoTexture } from './manifesto-texture';
 
 export function bindManifesto(
 	section: HTMLElement,
-	canvas: HTMLCanvasElement,
+	host: HTMLElement,
 	question: HTMLParagraphElement,
 	words: NodeListOf<Element>
 ) {
 	gsap.registerPlugin(ScrollTrigger);
 
-	const texture = bindManifestoTexture(canvas, section);
+	const texture = bindManifestoTexture(host, section, takeManifestoRenderer());
 	const visualProgress = { value: 0 };
 	const terrainDuration = 1.25;
 

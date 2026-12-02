@@ -40,7 +40,6 @@
 	--font-size-caption: 0.75rem;
 	--font-size-label: 0.875rem;
 	--font-size-body: 1rem;
-	--font-size-lead: clamp(1.125rem, 1.5vw, 1.5rem);
 
 	--font-size-h1: clamp(2.5rem, 6.25vw, 6rem);
 	--font-size-h2: clamp(2rem, 4.5vw, 4rem);
@@ -63,7 +62,6 @@
 	--type-display-leading: 1.15;
 	--type-display-tracking: -0.065em;
 
-	--type-lead-leading: 1.45;
 	--type-lead-tracking: -0.035em;
 
 	--type-reading-leading: 1.7;
@@ -91,11 +89,11 @@
 	--hero-glow-opacity: 0.16;
 
 	--hero-tunnel-background: #f1f5f0;
-	--hero-tunnel-star-1: #15251f;
-	--hero-tunnel-star-2: #253d33;
-	--hero-tunnel-star-3: #354f42;
-	--hero-tunnel-star-4: #4a6155;
-	--hero-tunnel-opacity: 0.94;
+	--hero-tunnel-star-1: #082e23;
+	--hero-tunnel-star-2: #0c4634;
+	--hero-tunnel-star-3: #125b43;
+	--hero-tunnel-star-4: #1b7053;
+	--hero-tunnel-opacity: 1;
 }
 
 /* English Typography */
@@ -113,7 +111,6 @@
 	--type-display-leading: 1;
 	--type-display-tracking: -0.055em;
 
-	--type-lead-leading: 1.35;
 	--type-lead-tracking: -0.025em;
 
 	--type-reading-leading: 1.65;
@@ -319,39 +316,7 @@
 	padding-inline: var(--page-gutter);
 }
 
-@utility section-spacing {
-	padding-block: var(--section-spacing);
-}
-
 /* Typography Utilities */
-
-@utility text-display {
-	font-family: var(--font-display);
-	font-size: clamp(3rem, 10vw, 10rem);
-	font-weight: 600;
-	line-height: var(--type-display-leading);
-	letter-spacing: var(--type-display-tracking);
-}
-
-@utility text-lead {
-	font-size: var(--font-size-lead);
-	font-weight: 500;
-	line-height: var(--type-lead-leading);
-	letter-spacing: var(--type-lead-tracking);
-}
-
-@utility text-label {
-	font-size: var(--font-size-label);
-	font-weight: 600;
-	line-height: 1.2;
-	letter-spacing: -0.02em;
-}
-
-@utility text-caption {
-	font-size: var(--font-size-caption);
-	line-height: 1.2;
-	letter-spacing: -0.01em;
-}
 
 @utility text-eyebrow {
 	font-family: var(--font-mono);
@@ -360,11 +325,6 @@
 	line-height: 1.2;
 	letter-spacing: 0;
 	text-transform: uppercase;
-}
-
-@utility text-reading {
-	max-width: 65ch;
-	line-height: var(--type-reading-leading);
 }
 
 /* Reduced Motion */

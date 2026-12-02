@@ -66,8 +66,12 @@
 			zoom: 0,
 			tunnelProgress: 0,
 			exitProgress: 0,
-			backgroundOpacity: 1
+			backgroundOpacity: 1,
+			approachRate: 1
 		};
+
+		// Overlap the glyph handoff with the original burst.
+		const handoffState = { videoReady: 0, progress: 0 };
 
 		let openingTrigger: ScrollTrigger | null = null;
 		let scrollContext: ReturnType<typeof gsap.context> | undefined;
@@ -81,27 +85,49 @@
 
 			const decorationOpacity = 1 - smoothstep(0.08, 0.7, transitionState.zoom);
 			const { exitProgress } = transitionState;
+			const handoff = handoffState.progress;
 			const burst = getTunnelBurst(exitProgress);
-			const contentReveal = smoothstep(0.03, 0.48, exitProgress);
-			const videoReveal = smoothstep(0.05, 0.56, exitProgress);
+			const contentReveal = handoffState.videoReady;
+
+			// Reveal the fullscreen video, then progressively cover the surrounding
+			// image as the glyphs grow and the stars accelerate.
+			const maskProgress = smoothstep(0, 0.82, handoff);
+			const titleReveal = smoothstep(0.1, 0.82, handoff);
+			const fullscreenReveal = contentReveal * (1 - smoothstep(0.82, 1, handoff));
+
+			// Keep the original glyph zoom synchronized with the star burst.
 			const titleScale = MathUtils.lerp(0.9, 1, burst);
+			const videoReveal = smoothstep(0.6, 1, exitProgress);
 
 			section.style.setProperty('--hero-decoration-opacity', String(decorationOpacity));
 			heroCanvas.style.visibility = phase === 'content' ? 'hidden' : '';
+			// The overlapping Hero must not intercept input after the handoff.
+			section.style.pointerEvents = phase === 'content' ? 'none' : '';
 
 			page.style.setProperty('--content-reveal', String(contentReveal));
 			page.style.setProperty('--intro-video-reveal', String(videoReveal));
+			page.style.setProperty('--intro-fullscreen-reveal', String(fullscreenReveal));
+			page.style.setProperty('--intro-title-reveal', String(titleReveal));
+			page.style.setProperty('--intro-mask-progress', String(maskProgress));
 			page.style.setProperty('--intro-title-scale', String(titleScale));
-			page.style.setProperty(
-				'--intro-description-reveal',
-				String(smoothstep(0.32, 0.83, exitProgress))
-			);
 
-			page.style.setProperty('--content-pointer-events', contentReveal >= 0.99 ? 'auto' : 'none');
+			page.style.setProperty('--content-pointer-events', phase === 'content' ? 'auto' : 'none');
 		}
 
 		const zoomDuration = 0.9;
-		const handoffStart = zoomDuration + 0.06;
+		const handoffDelay = 0.06;
+		const backgroundFadeStart = zoomDuration + handoffDelay;
+		const backgroundFadeDuration = 0.4;
+		const titleHandoffStart = backgroundFadeStart + backgroundFadeDuration;
+		const titleHandoffDuration = 0.66;
+
+		// Preserve the original 0.86s exit and 0.28–0.96 burst window.
+		// Begin the burst one third of the way into the mask handoff.
+		const exitDuration = 0.86;
+		const burstLead = 0.28;
+		const burstStart = titleHandoffStart + titleHandoffDuration / 3;
+		const exitStart = burstStart - exitDuration * burstLead;
+		const approachResumeDuration = 0.1;
 		const transition = gsap.timeline({
 			paused: true,
 
@@ -144,25 +170,37 @@
 				},
 				0
 			)
+			.to(handoffState, { videoReady: 1, duration: handoffDelay, ease: 'none' }, zoomDuration)
+			.to(
+				transitionState,
+				{ approachRate: 0.6, duration: handoffDelay, ease: 'sine.inOut' },
+				zoomDuration
+			)
 			.to(
 				transitionState,
 				{
-					exitProgress: 1,
-					duration: 0.86,
-					ease: 'none',
+					backgroundOpacity: 0,
+					duration: backgroundFadeDuration,
+					ease: 'sine.inOut',
 					onStart: () => {
 						if (phase === 'entering') {
 							section.dispatchEvent(new Event('hero-reveal-start', { bubbles: true }));
 						}
 					}
 				},
-				handoffStart
+				backgroundFadeStart
+			)
+			.to(
+				handoffState,
+				{ progress: 1, duration: titleHandoffDuration, ease: 'none' },
+				titleHandoffStart
 			)
 			.to(
 				transitionState,
-				{ backgroundOpacity: 0, duration: 0.72, ease: 'sine.inOut' },
-				handoffStart
-			);
+				{ approachRate: 1, duration: approachResumeDuration, ease: 'sine.inOut' },
+				exitStart - approachResumeDuration
+			)
+			.to(transitionState, { exitProgress: 1, duration: exitDuration, ease: 'none' }, exitStart);
 
 		function saveHmrState() {
 			if (!hmrData) return;
@@ -504,23 +542,26 @@
 			heroScene.dispose();
 
 			section.style.removeProperty('--hero-decoration-opacity');
+			section.style.removeProperty('pointer-events');
 			heroCanvas.style.removeProperty('visibility');
 			page.style.removeProperty('--content-reveal');
 			page.style.removeProperty('--content-pointer-events');
 			page.style.removeProperty('--intro-video-reveal');
+			page.style.removeProperty('--intro-fullscreen-reveal');
+			page.style.removeProperty('--intro-title-reveal');
+			page.style.removeProperty('--intro-mask-progress');
 			page.style.removeProperty('--intro-title-scale');
-			page.style.removeProperty('--intro-description-reveal');
 		};
 	});
 </script>
 
-<section class="hero" bind:this={section}>
+<section id="hero" class="hero" aria-labelledby="hero-title" bind:this={section}>
 	<div class="hero-layout">
 		<div class="hero-decoration">
 			<div class="hero-glow" bind:this={glow}></div>
 
 			<div class="hero-content">
-				<h1>
+				<h1 id="hero-title">
 					모든 아이디어의 시작부터<br />
 					사용자에게 닿는 순간까지
 				</h1>
@@ -540,6 +581,17 @@
 	.hero {
 		position: relative;
 		height: var(--hero-height, 240svh);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		/* Keep the transparent WebGL canvas above the overlapping Intro stacking context. */
+		.hero {
+			z-index: 2;
+		}
+
+		:global(#intro.intro) {
+			z-index: 0;
+		}
 	}
 
 	.hero-layout {

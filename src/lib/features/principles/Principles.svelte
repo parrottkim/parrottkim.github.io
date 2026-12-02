@@ -16,21 +16,26 @@
 			title: 'Detail.',
 			description: '작은 디테일까지 다듬어 경험의 완성도를 높입니다.'
 		}
-	].map((principle, index) => ({ ...principle, number: String(index + 1).padStart(2, '0') }));
+	].map((principle, index) => ({
+		...principle,
+		number: String(index + 1).padStart(2, '0')
+	}));
 
 	let principles: HTMLElement;
 
 	onMount(() => {
 		const page = principles.closest('main');
 		if (!page) return;
-		const intro = page.querySelector('#intro');
 
+		const intro = page.querySelector('#intro');
 		const motion = gsap.matchMedia();
+
 		motion.add('(prefers-reduced-motion: no-preference)', () => {
 			const stage = bindPrinciples(page, principles, () => {
 				const { top, height } = principles.getBoundingClientRect();
 				const centeredTop = top + (height - window.innerHeight) / 2;
 				const introTop = intro?.getBoundingClientRect().top ?? centeredTop;
+
 				return window.scrollY + Math.max(introTop, centeredTop);
 			});
 
@@ -41,64 +46,51 @@
 	});
 </script>
 
-<section class="principles portfolio-section" aria-label="디자인 원칙" bind:this={principles}>
-	<div class="page-container">
-		<span class="principles-label text-eyebrow">DESIGN PRINCIPLES</span>
+<section
+	id="principles"
+	class="principles portfolio-section page-container"
+	aria-labelledby="principles-title"
+	bind:this={principles}
+>
+	<span id="principles-title" class="text-eyebrow">DESIGN PRINCIPLES</span>
 
-		<div class="principles-body">
-			<div class="principles-list">
-				{#each designPrinciples as principle, index (principle.title)}
-					<div class="principles-item" class:is-active={index === 0}>
-						<span class="principles-marker" aria-hidden="true"></span>
-						<span class="principles-index text-eyebrow">{principle.number}</span>
-						<h3 class="principles-title">{principle.title}</h3>
-					</div>
-				{/each}
-			</div>
-
-			<div class="principles-details" aria-live="polite" aria-atomic="true">
-				{#each designPrinciples as principle, index (principle.title)}
-					<div class="principles-detail" class:is-active={index === 0}>
-						<p class="principles-description">{principle.description}</p>
-					</div>
-				{/each}
-			</div>
-		</div>
-
-		<div class="principles-progress" aria-hidden="true">
+	<div class="principles-body">
+		<div>
 			{#each designPrinciples as principle, index (principle.title)}
-				<span class="principles-segment" class:is-active={index === 0}></span>
+				<div class="principles-item" class:is-active={index === 0}>
+					<span class="principles-marker" aria-hidden="true"></span>
+
+					<span class="principles-index text-eyebrow">{principle.number}</span>
+
+					<h3 class="principles-title">{principle.title}</h3>
+				</div>
 			{/each}
 		</div>
+
+		<div class="principles-details" aria-live="polite" aria-atomic="true">
+			{#each designPrinciples as principle, index (principle.title)}
+				<div class="principles-detail" class:is-active={index === 0}>
+					<p class="principles-description">{principle.description}</p>
+				</div>
+			{/each}
+		</div>
+	</div>
+
+	<div class="principles-progress" aria-hidden="true">
+		{#each designPrinciples as principle, index (principle.title)}
+			<span class="principles-segment" class:is-active={index === 0}></span>
+		{/each}
 	</div>
 </section>
 
 <style>
-	.principles > .page-container {
+	.principles {
 		display: grid;
 		gap: clamp(1.25rem, 3vw, 2.75rem);
 	}
 
 	.principles .text-eyebrow {
 		font-size: clamp(0.625rem, 1vw, 0.75rem);
-	}
-
-	.principles-progress {
-		display: flex;
-		justify-self: end;
-		gap: 4px;
-		margin-block-start: clamp(0.5rem, 2.2vw, 1.75rem);
-	}
-
-	.principles-segment {
-		inline-size: clamp(1.125rem, 3.3vw, 2.75rem);
-		block-size: 2px;
-		background: var(--border);
-		transition: background-color 220ms ease;
-	}
-
-	.principles-segment.is-active {
-		background: var(--accent);
 	}
 
 	.principles-body {
@@ -216,12 +208,32 @@
 	}
 
 	.principles-description {
+		max-inline-size: 18em;
 		margin: 0;
 		font-size: clamp(1.125rem, 2.4vw, 2.15rem);
 		font-weight: 500;
 		line-height: 1.5;
 		letter-spacing: var(--type-lead-tracking);
+		text-wrap: balance;
 		word-break: keep-all;
+	}
+
+	.principles-progress {
+		display: flex;
+		justify-self: end;
+		gap: 4px;
+		margin-block-start: clamp(0.5rem, 2.2vw, 1.75rem);
+	}
+
+	.principles-segment {
+		inline-size: clamp(1.125rem, 3.3vw, 2.75rem);
+		block-size: 2px;
+		background: var(--border);
+		transition: background-color 220ms ease;
+	}
+
+	.principles-segment.is-active {
+		background: var(--accent);
 	}
 
 	@media (max-width: 768px) {

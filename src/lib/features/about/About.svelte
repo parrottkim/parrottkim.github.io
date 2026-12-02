@@ -99,44 +99,42 @@
 	});
 </script>
 
-<section class="about portfolio-section" aria-labelledby="about-title" bind:this={about}>
-	<div class="page-container">
-		<div class="about-layout" bind:this={layout}>
-			<div class="about-media">
-				<img src="https://picsum.photos/400" alt="" />
-			</div>
+<section id="about" class="about portfolio-section" aria-labelledby="about-title" bind:this={about}>
+	<div class="page-container about-layout" bind:this={layout}>
+		<div class="about-media">
+			<img src="https://picsum.photos/400" alt="" />
+		</div>
 
-			<div class="about-content">
-				<h2 id="about-title" class="about-title text-eyebrow">ABOUT ME</h2>
+		<div class="about-content">
+			<h2 id="about-title" class="about-title text-eyebrow">ABOUT ME</h2>
 
-				<p class="about-lead" bind:this={lead}>
-					<span>안녕하세요,</span>
-					<span>김현진입니다.</span><br />
-					<span>저는</span>
-					<span>사용자의</span>
-					<span>입장에서</span>
-					<span>문제를</span>
-					<span>바라보고,</span>
-					<span>누구나</span>
-					<span>직관적이고</span>
-					<span>편리하게</span>
-					<span>사용할</span>
-					<span>수</span>
-					<span>있는</span>
-					<span>서비스를</span>
-					<span>구현합니다.</span>
+			<p class="about-lead" bind:this={lead}>
+				<span>안녕하세요,</span>
+				<span>김현진입니다.</span><br />
+				<span>저는</span>
+				<span>사용자의</span>
+				<span>입장에서</span>
+				<span>문제를</span>
+				<span>바라보고,</span>
+				<span>누구나</span>
+				<span>직관적이고</span>
+				<span>편리하게</span>
+				<span>사용할</span>
+				<span>수</span>
+				<span>있는</span>
+				<span>서비스를</span>
+				<span>구현합니다.</span>
+			</p>
+			<div class="about-description">
+				<p>
+					좋은 사용자 경험은 완성도 높은 구현과 함께한다고 생각합니다. 읽기 쉬운 코드와 간결한
+					아키텍처를 지향하며, 더 나은 해결책을 고민하고 제안합니다.
 				</p>
-				<div class="about-description">
-					<p>
-						좋은 사용자 경험은 완성도 높은 구현과 함께한다고 생각합니다. 읽기 쉬운 코드와 간결한
-						아키텍처를 지향하며, 더 나은 해결책을 고민하고 제안합니다.
-					</p>
 
-					<p>
-						서로의 관점을 존중하며, 대화를 통해 더 나은 방향을 함께 찾아가는 과정을 중요하게
-						생각합니다.
-					</p>
-				</div>
+				<p>
+					서로의 관점을 존중하며, 대화를 통해 더 나은 방향을 함께 찾아가는 과정을 중요하게
+					생각합니다.
+				</p>
 			</div>
 		</div>
 	</div>

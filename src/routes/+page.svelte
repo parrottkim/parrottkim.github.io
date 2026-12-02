@@ -7,6 +7,7 @@
 	import Intro from '#lib/features/intro/Intro.svelte';
 	import Manifesto from '#lib/features/manifesto/Manifesto.svelte';
 	import Principles from '#lib/features/principles/Principles.svelte';
+	import SelectedWorks from '#lib/features/selected-works/SelectedWorks.svelte';
 
 	let macbook = $state<GLTF | undefined>(undefined);
 
@@ -87,6 +88,7 @@
 		<Hero model={macbook} />
 		<Intro />
 		<Principles />
+		<SelectedWorks model={models.iphone} />
 		<Manifesto />
 		<About />
 	{/if}

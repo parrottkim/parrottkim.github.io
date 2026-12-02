@@ -1,9 +1,25 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { createManifestoRenderer } from '#lib/features/manifesto/manifesto-texture.ts';
 
 export const models: Record<string, GLTF> = {};
 export const videos: Record<string, HTMLVideoElement> = {};
+
+let manifestoRenderer: ReturnType<typeof createManifestoRenderer> | undefined;
+
+async function loadManifesto(): Promise<void> {
+	if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+		manifestoRenderer ??= createManifestoRenderer();
+	}
+}
+
+export function takeManifestoRenderer() {
+	// The mounted section owns the renderer from this point on.
+	const prepared = manifestoRenderer;
+	manifestoRenderer = undefined;
+	return prepared === undefined ? createManifestoRenderer() : prepared;
+}
 
 async function loadFont(font: string, text: string): Promise<void> {
 	const faces = await document.fonts.load(font, text);
@@ -68,7 +84,8 @@ export async function loadResources(onProgress: (progress: number) => void): Pro
 		loadFont('400 16px "Geist Mono"', '2026'),
 		loadModel('iphone', '/models/iphone.glb', loader),
 		loadModel('macbook', '/models/macbook.glb?v=original-002', loader),
-		loadVideo('intro-background', '/videos/intro-background.mp4')
+		loadVideo('intro-background', '/videos/intro-background.mp4'),
+		loadManifesto()
 	];
 
 	let completed = 0;

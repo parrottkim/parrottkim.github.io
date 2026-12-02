@@ -4,7 +4,7 @@
 	import { bindManifesto } from './manifesto';
 
 	let manifesto: HTMLElement;
-	let texture: HTMLCanvasElement;
+	let texture: HTMLDivElement;
 	let question: HTMLParagraphElement;
 	let label: HTMLParagraphElement;
 
@@ -26,11 +26,12 @@
 </script>
 
 <section
+	id="manifesto"
 	class="manifesto portfolio-section"
 	aria-labelledby="manifesto-title"
 	bind:this={manifesto}
 >
-	<canvas class="manifesto-texture" aria-hidden="true" bind:this={texture}></canvas>
+	<div class="manifesto-texture" aria-hidden="true" bind:this={texture}></div>
 	<svg class="manifesto-filters" width="0" height="0" aria-hidden="true">
 		<defs>
 			<filter id="manifesto-question-outline">
@@ -77,6 +78,7 @@
 		position: relative;
 		z-index: 2;
 		width: 100%;
+		container-type: inline-size;
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
@@ -95,23 +97,10 @@
 		pointer-events: none;
 	}
 
-	.manifesto-texture:not([data-webgl]) {
-		background-image: repeating-radial-gradient(
-			ellipse 82% 145% at 86% 15%,
-			transparent 0 14px,
-			color-mix(in srgb, var(--accent) 46%, transparent) 15px,
-			transparent 16px 19px
-		);
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		.manifesto-texture:not([data-webgl]) {
-			mask-image: linear-gradient(
-				to top,
-				black calc(var(--manifesto-reveal, 0%) * 1.16 - 10%),
-				transparent calc(var(--manifesto-reveal, 0%) * 1.16)
-			);
-		}
+	.manifesto-texture :global(canvas) {
+		display: block;
+		width: 100%;
+		height: 100%;
 	}
 
 	.manifesto-label,
@@ -122,7 +111,7 @@
 
 	.manifesto-type {
 		font-family: var(--font-display);
-		font-size: clamp(2rem, 7.5vw, 8.5rem);
+		font-size: min(8.25cqw, 8.5rem);
 		font-weight: 600;
 		line-height: 1.05;
 		letter-spacing: var(--type-display-tracking);
@@ -169,28 +158,12 @@
 		color: transparent;
 		background-color: color-mix(in srgb, var(--accent) 72%, var(--foreground));
 		background-clip: text;
-		mask: url('./manifesto-contours.svg') center / 100% 100% no-repeat;
-	}
-
-	.manifesto-label {
-		flex-wrap: wrap;
-		row-gap: 0;
+		mask: url('./manifesto-contours.svg') center / cover no-repeat;
 	}
 
 	.manifesto-word {
 		display: block;
 		backface-visibility: hidden;
 		transform-origin: center bottom;
-	}
-
-	@media (max-width: 768px) {
-		.manifesto-type {
-			font-size: 7.5vw;
-		}
-
-		.manifesto-label {
-			flex-wrap: nowrap;
-			white-space: nowrap;
-		}
 	}
 </style>
