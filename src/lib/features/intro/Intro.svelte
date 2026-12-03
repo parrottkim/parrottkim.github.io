@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { gsap } from 'gsap';
+	import { isPointerInViewport, listenForPointerExit } from '#lib/components/pointer/viewport.ts';
 	import { videos } from '#lib/resources/index.ts';
 	import { createIntroVideoRenderer } from './video-contours';
 
@@ -13,26 +14,10 @@
 		const motion = gsap.matchMedia();
 		motion.add('(prefers-reduced-motion: no-preference)', () => {
 			const image = layer.querySelector('canvas');
-			const contours =
-				layer.parentElement?.querySelector<HTMLCanvasElement>('.intro-title-contours');
+			const contours = layer.parentElement?.querySelector<HTMLElement>('.intro-title-contours');
 			const fullscreen = layer.closest('.intro')?.querySelector<HTMLElement>('.intro-fullscreen');
 			const lens = layer.parentElement?.querySelector<HTMLElement>('.intro-title-lens');
-			const title = layer.parentElement;
-			const cover = title?.querySelector<SVGSVGElement>('.intro-title-cover');
-			const outsideMask = title?.querySelector<SVGMaskElement>('#intro-title-outside-mask');
-			const maskRect = cover?.querySelector<SVGRectElement>('.intro-mask-bounds');
-			const coverRect = cover?.querySelector<SVGRectElement>('.intro-mask-cover');
-			if (
-				!image ||
-				!contours ||
-				!fullscreen ||
-				!title ||
-				!cover ||
-				!outsideMask ||
-				!maskRect ||
-				!coverRect
-			)
-				return;
+			if (!image || !contours || !fullscreen) return;
 
 			let inView = false;
 			let disposed = false;
@@ -41,41 +26,7 @@
 			});
 			if (!renderer) return;
 
-			// The cover SVG has the same viewport as the title SVG. Extend only its
-			// inverse-mask rectangle to the actual full-bleed video bounds.
-			function updateMaskBounds() {
-				const full = fullscreen!.getBoundingClientRect();
-				const matrix = cover!.getScreenCTM();
-				if (!full.width || !full.height || !matrix) return;
-				// Convert screen coordinates into the cover SVG's local user units.
-				const inverse = matrix.inverse();
-				const topLeft = new DOMPoint(full.left, full.top).matrixTransform(inverse);
-				const bottomRight = new DOMPoint(full.right, full.bottom).matrixTransform(inverse);
-				const bounds = {
-					x: topLeft.x,
-					y: topLeft.y,
-					width: bottomRight.x - topLeft.x,
-					height: bottomRight.y - topLeft.y
-				};
-				if (
-					!Object.values(bounds).every(Number.isFinite) ||
-					bounds.width <= 0 ||
-					bounds.height <= 0
-				)
-					return;
-				for (const element of [outsideMask!, maskRect!, coverRect!]) {
-					for (const [key, value] of Object.entries(bounds)) {
-						element.setAttribute(key, String(value));
-					}
-				}
-			}
-
-			const maskResize = new ResizeObserver(updateMaskBounds);
-			maskResize.observe(fullscreen);
-			maskResize.observe(title);
-			updateMaskBounds();
-
-			// The fullscreen layer and the masked canvas share one decoder and one timeline.
+			// Both filtered layers and the lens draw from the same video timeline.
 			video.loop = true;
 			video.muted = true;
 			video.playsInline = true;
@@ -140,7 +91,7 @@
 					hideLens();
 				};
 				const trackPointer = (event: PointerEvent) => {
-					if (event.pointerType !== 'mouse') {
+					if (event.pointerType !== 'mouse' || !isPointerInViewport(event)) {
 						clearPointer();
 						return;
 					}
@@ -152,13 +103,12 @@
 				window.addEventListener(
 					'wheel',
 					(event) => {
-						if (!event.ctrlKey) pointer = { x: event.clientX, y: event.clientY };
+						if (!event.ctrlKey && isPointerInViewport(event))
+							pointer = { x: event.clientX, y: event.clientY };
 					},
 					{ ...options, capture: true }
 				);
-				document.documentElement.addEventListener('pointerleave', clearPointer, options);
-				window.addEventListener('pointercancel', clearPointer, options);
-				window.addEventListener('blur', clearPointer, options);
+				listenForPointerExit(clearPointer, options);
 				gsap.ticker.add(updateLens);
 				hover.signal.addEventListener(
 					'abort',
@@ -211,7 +161,6 @@
 				playbackRequest++;
 				hover.abort();
 				observer.disconnect();
-				maskResize.disconnect();
 				video.removeEventListener('error', showFallback);
 				document.removeEventListener('visibilitychange', syncPlayback);
 				showFallback();
@@ -232,36 +181,11 @@
 	class:video-playing={videoPlaying}
 >
 	<div class="intro-fullscreen" aria-hidden="true">
-		<canvas class="intro-fullscreen-blur"></canvas>
+		<canvas class="intro-fullscreen-filter"></canvas>
 	</div>
 	<h1 id="intro-title" class="intro-title">
 		<span class="sr-only">{titleLines.join(' ')}</span>
-		<svg class="intro-title-cover" width="100%" height="100%" aria-hidden="true">
-			<defs>
-				<mask
-					id="intro-title-outside-mask"
-					maskUnits="userSpaceOnUse"
-					maskContentUnits="userSpaceOnUse"
-					x="0"
-					y="0"
-					width="0"
-					height="0"
-				>
-					<rect class="intro-mask-bounds" x="0" y="0" width="0" height="0" fill="white" />
-					<use href="#intro-title-glyphs" fill="black" />
-				</mask>
-			</defs>
-			<rect
-				class="intro-mask-cover"
-				x="0"
-				y="0"
-				width="0"
-				height="0"
-				fill="var(--background)"
-				mask="url(#intro-title-outside-mask)"
-			/>
-		</svg>
-		<canvas class="intro-title-contours" aria-hidden="true"></canvas>
+		<div class="intro-title-contours" aria-hidden="true"></div>
 		<svg width="100%" height="100%" aria-hidden="true">
 			<defs>
 				<g id="intro-title-glyphs">
@@ -287,13 +211,7 @@
 
 <style>
 	.intro {
-		--intro-fullscreen-tint: 25%;
-		--intro-fullscreen-focus: radial-gradient(
-			ellipse 85% 70% at center,
-			transparent 30%,
-			rgb(0 0 0 / 35%) 60%,
-			#000 100%
-		);
+		--intro-fullscreen-filter-opacity: 0.28;
 
 		position: relative;
 		isolation: isolate;
@@ -319,39 +237,22 @@
 		background: var(--hero-tunnel-background);
 	}
 	.intro-fullscreen :global(video) {
-		display: block;
-		inline-size: 100%;
-		block-size: 100%;
-		object-fit: cover;
-		object-position: center;
-	}
-
-	/* Only the low-resolution, pre-blurred frame is masked. */
-	.intro-fullscreen-blur {
 		position: absolute;
 		inset: 0;
-		z-index: 1;
+		inline-size: 100%;
+		block-size: 100%;
+		opacity: 0;
+	}
+
+	.intro-fullscreen-filter {
+		position: absolute;
+		inset: 0;
 		display: block;
 		inline-size: 100%;
 		block-size: 100%;
 		pointer-events: none;
-		mask-image: var(--intro-fullscreen-focus);
-	}
-
-	.intro-fullscreen::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		z-index: 2;
-		pointer-events: none;
-
-		background: color-mix(
-			in srgb,
-			var(--hero-tunnel-background) var(--intro-fullscreen-tint),
-			transparent
-		);
-
-		mask-image: var(--intro-fullscreen-focus);
+		filter: grayscale(0.78);
+		opacity: var(--intro-fullscreen-filter-opacity);
 	}
 
 	/* Typography */
@@ -359,8 +260,10 @@
 	.intro-title {
 		--contour-block-overhang: 0.7em;
 		--contour-inline-overhang: var(--page-gutter);
+		--contour-inline-fade: 12%;
+		--contour-block-fade: 21%;
 		--intro-frame-opacity: 0.72;
-		--intro-frame-filter: brightness(0.62);
+		--intro-frame-filter: grayscale(0.78) brightness(0.62);
 
 		position: relative;
 		isolation: isolate;
@@ -371,15 +274,6 @@
 		font-weight: 800;
 		letter-spacing: -0.045em;
 		transform-origin: center;
-	}
-
-	.intro-title-cover {
-		position: absolute;
-		inset: 0;
-		z-index: -2;
-		overflow: visible;
-		pointer-events: none;
-		opacity: 0;
 	}
 
 	/* Shared Layer Geometry */
@@ -402,9 +296,34 @@
 		color: var(--accent);
 		opacity: 0;
 		mask-image:
-			linear-gradient(to right, transparent, #000 17%, #000 83%, transparent),
-			linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
+			linear-gradient(
+				to right,
+				transparent,
+				#000 var(--contour-inline-fade),
+				#000 calc(100% - var(--contour-inline-fade)),
+				transparent
+			),
+			linear-gradient(
+				to bottom,
+				transparent,
+				#000 var(--contour-block-fade),
+				#000 calc(100% - var(--contour-block-fade)),
+				transparent
+			);
 		mask-composite: intersect;
+	}
+
+	.intro-title-contours :global(canvas) {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	@media (max-width: 40rem) and (orientation: portrait) {
+		.intro-title {
+			--contour-block-overhang: clamp(3.5rem, 10svh, 6rem);
+			--contour-block-fade: 19%;
+		}
 	}
 
 	/* Masked Video */
@@ -414,16 +333,17 @@
 		inset: 0;
 		display: block;
 		pointer-events: none;
-		opacity: calc(var(--intro-video-reveal, 0) * var(--intro-frame-opacity));
+		opacity: calc(var(--intro-title-reveal, 0) * var(--intro-frame-opacity));
 	}
 
 	.intro-title > .intro-title-video {
+		overflow: clip;
+		filter: var(--intro-frame-filter);
 		mask: url('#intro-title-mask');
 	}
 
 	.intro-title-frame {
 		display: block;
-		filter: var(--intro-frame-filter);
 		opacity: 0;
 		transition: opacity 220ms ease-out;
 	}
@@ -444,8 +364,18 @@
 
 	/* Playback State */
 
-	.video-playing .intro-title-contours {
-		opacity: calc(var(--intro-video-reveal, 0) * 0.32);
+	.video-playing .intro-title-contours:global([data-contours-ready]) {
+		opacity: calc(var(--intro-title-reveal, 0) * 0.32);
+	}
+
+	.video-playing .intro-title-contours:global([data-contours-ready='cpu']) {
+		animation: intro-contours-in 180ms ease-out;
+	}
+
+	@keyframes intro-contours-in {
+		from {
+			opacity: 0;
+		}
 	}
 
 	.video-playing .intro-title-frame {
@@ -459,12 +389,12 @@
 	/* Dark Theme */
 
 	:global([data-theme='dark']) .intro {
-		--intro-fullscreen-tint: 35%;
+		--intro-fullscreen-filter-opacity: 0.34;
 	}
 
 	:global([data-theme='dark']) .intro-title {
 		--intro-frame-opacity: 0.52;
-		--intro-frame-filter: none;
+		--intro-frame-filter: grayscale(0.78);
 	}
 
 	/* Motion */
@@ -482,10 +412,6 @@
 
 		.video-playing .intro-fullscreen {
 			opacity: var(--intro-fullscreen-reveal, 0);
-		}
-
-		.video-playing .intro-title-cover {
-			opacity: var(--intro-mask-progress, 0);
 		}
 
 		.video-playing .intro-title-fill {

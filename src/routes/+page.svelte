@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { loadResources, models } from '#lib/resources/index.ts';
+	import type { DataTexture } from 'three';
 	import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 	import About from '#lib/features/about/About.svelte';
 	import Hero from '#lib/features/hero/Hero.svelte';
@@ -9,70 +10,98 @@
 	import Principles from '#lib/features/principles/Principles.svelte';
 	import SelectedWorks from '#lib/features/selected-works/SelectedWorks.svelte';
 
-	let macbook = $state<GLTF | undefined>(undefined);
+	let hero = $state.raw<{ model: GLTF; environment: DataTexture | null; onReady: () => void }>();
+	let playIntro = $state(false);
+	let principles = $state.raw<ReturnType<typeof Principles>>();
 
 	onMount(() => {
 		const loader = document.getElementById('initial-loader');
-		const progress = document.querySelector<SVGPolygonElement>('.hexagon-progress');
+		const progress = loader?.querySelector<SVGPolygonElement>('.hexagon-progress');
 
 		if (!loader || !progress) return;
 
+		const length = progress.getTotalLength();
+		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let disposed = false;
 		let finished = false;
+		let timedOut = false;
 
-		let hideTimer: ReturnType<typeof setTimeout>;
+		let revealFrame = 0;
 		let removeTimer: ReturnType<typeof setTimeout>;
 
-		progress.style.setProperty('--progress', '0');
+		progress.style.setProperty('--hexagon-length', `${length}px`);
+
+		const studioController = new AbortController();
+		const studioTimeout = setTimeout(() => studioController.abort(), 8000);
+		const loading = loadResources(advance, studioController.signal);
 
 		const timeout = setTimeout(() => {
 			console.warn('[Loader] 로딩 시간 초과');
-			finish();
+			timedOut = true;
+			finishIfReady();
 		}, 5000);
 
-		function advance(value: number) {
+		function advance(value: number): void {
 			if (finished) return;
 
-			progress!.style.setProperty('--progress', String(value));
+			progress!.style.strokeDashoffset = `${length * (1 - value)}px`;
+			finishIfReady();
 		}
 
-		// 모든 리소스 처리가 끝나면 로딩 화면 종료
+		function finishIfReady() {
+			if (timedOut && models.macbook && loading.studioEnvironment !== undefined) finish();
+		}
+
 		function finish() {
 			if (finished) return;
 
 			finished = true;
 			clearTimeout(timeout);
+			clearTimeout(studioTimeout);
 
-			hideTimer = setTimeout(() => {
-				loader!.classList.add('hidden');
+			progress!.style.strokeDashoffset = '0px';
+			const hexagonReady = Promise.allSettled(
+				progress!.getAnimations().map((animation) => animation.finished)
+			);
 
-				removeTimer = setTimeout(() => {
-					loader!.remove();
-					macbook = models.macbook;
-				}, 1000);
-			}, 750);
-		}
+			async function reveal() {
+				await hexagonReady;
+				if (disposed) return;
 
-		async function load() {
-			try {
-				await loadResources(advance);
-			} catch (error) {
-				console.error('[Loader] 초기화 실패', error);
-			} finally {
-				finish();
+				// Paint the closed hexagon once before starting the fade.
+				revealFrame = requestAnimationFrame(() => {
+					revealFrame = requestAnimationFrame(() => {
+						loader!.classList.add('hidden');
+						playIntro = true;
+						removeTimer = setTimeout(() => loader!.remove(), reducedMotion ? 0 : 500);
+					});
+				});
+			}
 
-				// 타임아웃 이후 모델 로딩이 완료된 경우
-				if (!loader!.isConnected) {
-					macbook = models.macbook;
-				}
+			if (models.macbook) {
+				hero = {
+					model: models.macbook,
+					environment: loading.studioEnvironment ?? null,
+					onReady: () => void reveal()
+				};
+			} else {
+				void reveal();
 			}
 		}
 
-		void load();
+		void loading.done.then(finish, (error) => {
+			console.error('[Loader] 초기화 실패', error);
+			finish();
+		});
 
 		return () => {
+			disposed = true;
 			finished = true;
 			clearTimeout(timeout);
-			clearTimeout(hideTimer);
+			clearTimeout(studioTimeout);
+			studioController.abort();
+			loading.studioEnvironment?.dispose();
+			cancelAnimationFrame(revealFrame);
 			clearTimeout(removeTimer);
 		};
 	});
@@ -83,12 +112,12 @@
 	<meta name="description" content="소프트웨어 엔지니어 김현진의 포트폴리오" />
 </svelte:head>
 
-<main class:loaded={Boolean(macbook)}>
-	{#if macbook}
-		<Hero model={macbook} />
+<main class:loaded={Boolean(hero)}>
+	{#if hero}
+		<Hero model={hero.model} environment={hero.environment} onReady={hero.onReady} {playIntro} />
 		<Intro />
-		<Principles />
-		<SelectedWorks model={models.iphone} />
+		<Principles bind:this={principles} />
+		<SelectedWorks model={models.iphone} preparePreviousStage={() => principles?.prepareReturn()} />
 		<Manifesto />
 		<About />
 	{/if}

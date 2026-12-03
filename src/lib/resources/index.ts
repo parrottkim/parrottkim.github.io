@@ -1,6 +1,8 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import type { DataTexture } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { loadStudioEnvironment } from '#lib/features/hero/studio-environment.ts';
 import { createManifestoRenderer } from '#lib/features/manifesto/manifesto-texture.ts';
 
 export const models: Record<string, GLTF> = {};
@@ -29,8 +31,16 @@ async function loadFont(font: string, text: string): Promise<void> {
 	}
 }
 
-async function loadModel(name: string, path: string, loader: GLTFLoader): Promise<void> {
-	models[name] = await loader.loadAsync(path);
+async function loadModel(
+	name: string,
+	path: string,
+	loader: GLTFLoader,
+	report: (fraction: number) => void
+): Promise<void> {
+	models[name] = await loader.loadAsync(path, ({ loaded, total }) => {
+		// Reserve the final step for parsing the model and its textures.
+		if (total > 0) report(0.9 * Math.min(loaded / total, 1));
+	});
 }
 
 async function loadVideo(name: string, path: string): Promise<void> {
@@ -72,37 +82,62 @@ async function loadVideo(name: string, path: string): Promise<void> {
 	});
 }
 
-export async function loadResources(onProgress: (progress: number) => void): Promise<void> {
+export function loadResources(onProgress: (progress: number) => void, studioSignal: AbortSignal) {
 	const draco = new DRACOLoader();
 	const loader = new GLTFLoader();
+	let studioEnvironment: DataTexture | null | undefined;
 
 	loader.setDRACOLoader(draco);
 
-	const resources = [
-		loadFont('400 16px "Pretendard Variable"', '안녕하세요'),
-		loadFont('600 16px "Geist"', 'Portfolio'),
-		loadFont('400 16px "Geist Mono"', '2026'),
-		loadModel('iphone', '/models/iphone.glb', loader),
-		loadModel('macbook', '/models/macbook.glb?v=original-002', loader),
-		loadVideo('intro-background', '/videos/intro-background.mp4'),
-		loadManifesto()
-	];
-
-	let completed = 0;
-
-	const results = await Promise.allSettled(
-		resources.map((request) =>
-			request.finally(() => {
-				onProgress(++completed / resources.length);
-			})
-		)
-	);
-
-	for (const result of results) {
-		if (result.status === 'rejected') {
-			console.error('[Resources] 로딩 실패', result.reason);
+	async function loadStudio() {
+		try {
+			studioEnvironment = await loadStudioEnvironment(studioSignal);
+		} catch (error) {
+			studioEnvironment = null;
+			console.warn('[Hero] HDRI 로딩 실패', error);
 		}
 	}
 
-	draco.dispose();
+	const resources: ((report: (fraction: number) => void) => Promise<void>)[] = [
+		loadStudio,
+		() => loadFont('400 16px "Pretendard Variable"', '안녕하세요'),
+		() => loadFont('600 16px "Geist"', 'Portfolio'),
+		() => loadFont('400 16px "Geist Mono"', '2026'),
+		(report) => loadModel('iphone', '/models/iphone.glb', loader, report),
+		(report) => loadModel('macbook', '/models/macbook.glb?v=original-002', loader, report),
+		() => loadVideo('intro-background', '/videos/intro-background.mp4'),
+		loadManifesto
+	];
+
+	const fractions = resources.map(() => 0);
+
+	const done = Promise.allSettled(
+		resources.map(async (load, index) => {
+			function report(fraction: number) {
+				if (fraction <= fractions[index]) return;
+				fractions[index] = fraction;
+				onProgress(fractions.reduce((sum, value) => sum + value, 0) / resources.length);
+			}
+
+			try {
+				await load(report);
+			} finally {
+				report(1);
+			}
+		})
+	).then((results) => {
+		for (const result of results) {
+			if (result.status === 'rejected') {
+				console.error('[Resources] 로딩 실패', result.reason);
+			}
+		}
+		draco.dispose();
+	});
+
+	return {
+		done,
+		get studioEnvironment() {
+			return studioEnvironment;
+		}
+	};
 }

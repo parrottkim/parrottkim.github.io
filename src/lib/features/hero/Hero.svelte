@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { MathUtils } from 'three';
+	import { MathUtils, type DataTexture } from 'three';
 	import { gsap } from 'gsap';
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
 	import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -13,7 +13,13 @@
 	import { createHeroScene } from './scene';
 	import { getTunnelBurst, type TunnelTransition } from './tunnel';
 
-	let { model }: { model: GLTF } = $props();
+	let {
+		model,
+		environment,
+		onReady,
+		playIntro
+	}: { model: GLTF; environment: DataTexture | null; onReady: () => void; playIntro: boolean } =
+		$props();
 
 	let section: HTMLElement;
 	let heroCanvas: HTMLDivElement;
@@ -42,10 +48,24 @@
 		let isVisible = true;
 		let introFinished = skipIntro;
 
-		const heroScene = createHeroScene({
-			model,
-			canvas: heroCanvas
-		});
+		function showSceneFallback(error: unknown) {
+			console.warn('[Hero] 3D 초기화 실패', error);
+			section.classList.add('intro-complete');
+			page.style.setProperty('--content-reveal', '1');
+			page.style.setProperty('--content-pointer-events', 'auto');
+		}
+
+		let heroScene: ReturnType<typeof createHeroScene>;
+		try {
+			heroScene = createHeroScene({ model, canvas: heroCanvas, environment });
+		} catch (error) {
+			showSceneFallback(error);
+			onReady();
+			return () => {
+				page.style.removeProperty('--content-reveal');
+				page.style.removeProperty('--content-pointer-events');
+			};
+		}
 
 		const { pivot, setLidProgress, setScreenActive, updateTransition } = heroScene;
 		let releaseIntroScroll = skipIntro ? undefined : lockScroll();
@@ -89,15 +109,12 @@
 			const burst = getTunnelBurst(exitProgress);
 			const contentReveal = handoffState.videoReady;
 
-			// Reveal the fullscreen video, then progressively cover the surrounding
-			// image as the glyphs grow and the stars accelerate.
-			const maskProgress = smoothstep(0, 0.82, handoff);
-			const titleReveal = smoothstep(0.1, 0.82, handoff);
-			const fullscreenReveal = contentReveal * (1 - smoothstep(0.82, 1, handoff));
+			// Crossfade the full-size blurred frame into the masked title and contours.
+			const titleReveal = smoothstep(0.08, 0.92, handoff);
+			const fullscreenReveal = contentReveal * (1 - titleReveal);
 
 			// Keep the original glyph zoom synchronized with the star burst.
 			const titleScale = MathUtils.lerp(0.9, 1, burst);
-			const videoReveal = smoothstep(0.6, 1, exitProgress);
 
 			section.style.setProperty('--hero-decoration-opacity', String(decorationOpacity));
 			heroCanvas.style.visibility = phase === 'content' ? 'hidden' : '';
@@ -105,10 +122,8 @@
 			section.style.pointerEvents = phase === 'content' ? 'none' : '';
 
 			page.style.setProperty('--content-reveal', String(contentReveal));
-			page.style.setProperty('--intro-video-reveal', String(videoReveal));
 			page.style.setProperty('--intro-fullscreen-reveal', String(fullscreenReveal));
 			page.style.setProperty('--intro-title-reveal', String(titleReveal));
-			page.style.setProperty('--intro-mask-progress', String(maskProgress));
 			page.style.setProperty('--intro-title-scale', String(titleScale));
 
 			page.style.setProperty('--content-pointer-events', phase === 'content' ? 'auto' : 'none');
@@ -122,7 +137,7 @@
 		const titleHandoffDuration = 0.66;
 
 		// Preserve the original 0.86s exit and 0.28–0.96 burst window.
-		// Begin the burst one third of the way into the mask handoff.
+		// Begin the burst one third of the way into the title handoff.
 		const exitDuration = 0.86;
 		const burstLead = 0.28;
 		const burstStart = titleHandoffStart + titleHandoffDuration / 3;
@@ -414,6 +429,7 @@
 
 		let introTimeline: gsap.core.Timeline | undefined;
 		let introFrameRendered = false;
+		let sceneFailed = false;
 
 		if (skipIntro) {
 			pivot.rotation.y = 0;
@@ -480,6 +496,7 @@
 		let hasCanvasSize = false;
 
 		function resize() {
+			if (sceneFailed) return;
 			hasCanvasSize = heroScene.resize();
 			if (!hasCanvasSize) return;
 
@@ -503,18 +520,32 @@
 
 		// Render Loop
 		function tick(_time: number, deltaMs: number) {
-			if (disposed || !isVisible || !hasCanvasSize) return;
+			if (disposed || sceneFailed || !hasCanvasSize) return;
 
-			if (phase === 'content') return;
+			if (!introFrameRendered) {
+				introFrameRendered = true;
+				try {
+					heroScene.render();
+				} catch (error) {
+					sceneFailed = true;
+					showSceneFallback(error);
+					releaseIntroScroll?.();
+					releaseIntroScroll = undefined;
+				}
+				onReady();
+				return;
+			}
 
-			// 첫 WebGL 프레임을 숨긴 채 그리고, 프레임 지연으로 페이드가 건너뛰지 않게 한다.
-			if (introTimeline && !introFinished && introFrameRendered) {
+			if (!isVisible || phase === 'content') return;
+
+			// Keep the opening paused until the loader begins to fade.
+			if (introTimeline && !introFinished && !playIntro) return;
+			if (introTimeline && !introFinished) {
 				const delta = Math.min(deltaMs / 1000, 1 / 30);
 				introTimeline.time(introTimeline.time() + delta);
 			}
 
 			heroScene.render();
-			introFrameRendered = true;
 		}
 
 		resize();
@@ -546,10 +577,8 @@
 			heroCanvas.style.removeProperty('visibility');
 			page.style.removeProperty('--content-reveal');
 			page.style.removeProperty('--content-pointer-events');
-			page.style.removeProperty('--intro-video-reveal');
 			page.style.removeProperty('--intro-fullscreen-reveal');
 			page.style.removeProperty('--intro-title-reveal');
-			page.style.removeProperty('--intro-mask-progress');
 			page.style.removeProperty('--intro-title-scale');
 		};
 	});

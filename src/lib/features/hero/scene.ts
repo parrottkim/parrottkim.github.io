@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createTunnel, type TunnelMotion, type TunnelTransition } from './tunnel';
 
 type HeroSceneOptions = {
 	model: GLTF;
 	canvas: HTMLDivElement;
+	environment: THREE.DataTexture | null;
 };
 
 type ScreenPose = {
@@ -22,82 +22,11 @@ const MOBILE_VIEW_MAX_WIDTH = 768;
 const MOBILE_VIEW_MIN_ZOOM = 0.64;
 const TUNNEL_SCREEN_LAYER = 1;
 
-function prepareStudioEnvironment(texture: THREE.DataTexture) {
-	const source = texture.image.data as Float32Array;
-	const pixels = new Uint16Array(source.length);
-	const neutralize = 0.8;
-	const opaque = THREE.DataUtils.toHalfFloat(1);
-
-	for (let i = 0; i < source.length; i += 4) {
-		const r = source[i];
-		const g = source[i + 1];
-		const b = source[i + 2];
-		const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-		pixels[i] = THREE.DataUtils.toHalfFloat(THREE.MathUtils.lerp(r, luminance, neutralize));
-		pixels[i + 1] = THREE.DataUtils.toHalfFloat(THREE.MathUtils.lerp(g, luminance, neutralize));
-		pixels[i + 2] = THREE.DataUtils.toHalfFloat(THREE.MathUtils.lerp(b, luminance, neutralize));
-		pixels[i + 3] = opaque;
-	}
-
-	// WebGL2 can linearly filter RGBA16F without OES_texture_float_linear.
-	texture.image.data = pixels;
-	texture.type = THREE.HalfFloatType;
-	texture.mapping = THREE.EquirectangularReflectionMapping;
-	texture.needsUpdate = true;
-}
-
-/** Build an affine UV-to-local plane mapping from an actual nondegenerate screen triangle. */
-function getScreenUVMatrix(geometry: THREE.BufferGeometry) {
-	const uv = geometry.getAttribute('uv');
-	const pos = geometry.getAttribute('position');
-	if (!uv || !pos) return null;
-	const index = geometry.getIndex();
-	const count = index?.count ?? pos.count;
-	let best = 0;
-	let chosen: [number, number, number] | undefined;
-	for (let i = 0; i + 2 < count; i += 3) {
-		const a = index ? index.getX(i) : i;
-		const b = index ? index.getX(i + 1) : i + 1;
-		const c = index ? index.getX(i + 2) : i + 2;
-		const det =
-			(uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) -
-			(uv.getX(c) - uv.getX(a)) * (uv.getY(b) - uv.getY(a));
-		if (Math.abs(det) > best) {
-			best = Math.abs(det);
-			chosen = [a, b, c];
-		}
-	}
-	if (!chosen || best < 1e-6) return null;
-	const [a, b, c] = chosen;
-	const p = new THREE.Vector3(pos.getX(a), pos.getY(a), pos.getZ(a));
-	const pb = new THREE.Vector3(pos.getX(b), pos.getY(b), pos.getZ(b)).sub(p);
-	const pc = new THREE.Vector3(pos.getX(c), pos.getY(c), pos.getZ(c)).sub(p);
-	const ub = uv.getX(b) - uv.getX(a),
-		vb = uv.getY(b) - uv.getY(a);
-	const uc = uv.getX(c) - uv.getX(a),
-		vc = uv.getY(c) - uv.getY(a);
-	const det = ub * vc - uc * vb;
-	const du = pb
-		.clone()
-		.multiplyScalar(vc)
-		.addScaledVector(pc, -vb)
-		.multiplyScalar(1 / det);
-	const dv = pc
-		.clone()
-		.multiplyScalar(ub)
-		.addScaledVector(pb, -uc)
-		.multiplyScalar(1 / det);
-	const origin = p.clone().addScaledVector(du, -uv.getX(a)).addScaledVector(dv, -uv.getY(a));
-	return new THREE.Matrix4()
-		.makeBasis(du, dv, new THREE.Vector3().crossVectors(du, dv))
-		.setPosition(origin);
-}
-
-export function createHeroScene({ model, canvas }: HeroSceneOptions) {
-	let disposed = false;
-
+export function createHeroScene({ model, canvas, environment }: HeroSceneOptions) {
 	const scene = new THREE.Scene();
+	scene.environment = environment;
+	scene.environmentRotation.set(0, Math.PI, THREE.MathUtils.degToRad(15));
+
 	const macbook = model.scene.clone(true);
 	const lid = macbook.getObjectByName('tops');
 	const lidHinge = macbook.getObjectByName('tops_rotation');
@@ -235,9 +164,6 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 
 	let screenMaterial: THREE.MeshBasicMaterial | undefined;
 	let tunnel: ReturnType<typeof createTunnel> | undefined;
-	const screenUVMatrix = screenSurface ? getScreenUVMatrix(screenSurface.geometry) : null;
-	const screenProjection = new THREE.Matrix4();
-
 	if (screenSurface) {
 		const geometry = screenSurface.geometry;
 		if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -317,28 +243,6 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 		attributes: true,
 		attributeFilter: ['data-theme']
 	});
-
-	let hdrTexture: THREE.DataTexture | undefined;
-
-	new HDRLoader().setDataType(THREE.FloatType).load(
-		'/hdri/studio_small_03_1k.hdr',
-		(texture) => {
-			if (disposed) {
-				texture.dispose();
-				return;
-			}
-
-			prepareStudioEnvironment(texture);
-			hdrTexture = texture;
-			scene.environment = texture;
-			scene.environmentRotation.set(0, Math.PI, THREE.MathUtils.degToRad(15));
-			updateTheme();
-		},
-		undefined,
-		(error) => {
-			console.warn('[Hero] HDRI 로딩 실패', error);
-		}
-	);
 
 	const mixer = new THREE.AnimationMixer(macbook);
 	const clip = model.animations.find((animation) => animation.name === 'tops_open_0_to_110');
@@ -486,29 +390,12 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 	function render() {
 		if (screenMaterial?.map) {
 			const baseSpeedMultiplier = 0.65 + lidProgress * 0.35;
-			if (
-				tunnel &&
-				screenSurface &&
-				screenUVMatrix &&
-				tunnelTransition.zoom >= 1 &&
-				tunnelTransition.backgroundOpacity < 0.999
-			) {
-				screenSurface.updateWorldMatrix(true, false);
-				camera.updateMatrixWorld(true);
-				screenProjection
-					.copy(camera.projectionMatrix)
-					.multiply(camera.matrixWorldInverse)
-					.multiply(screenSurface.matrixWorld)
-					.multiply(screenUVMatrix);
-				tunnel.setScreenProjection(screenProjection);
-			} else tunnel?.setScreenProjection(null);
 			tunnel?.render(renderer, baseSpeedMultiplier, tunnelMotion, tunnelTransition);
 		}
 		renderer.render(scene, camera);
 	}
 
 	function dispose() {
-		disposed = true;
 		themeObserver.disconnect();
 		screenMaterial?.dispose();
 		tunnel?.dispose();
@@ -519,7 +406,6 @@ export function createHeroScene({ model, canvas }: HeroSceneOptions) {
 		shadowMaterial.dispose();
 		shadowTexture.dispose();
 		mixer.stopAllAction();
-		hdrTexture?.dispose();
 		renderer.dispose();
 		renderer.domElement.remove();
 	}

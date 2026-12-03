@@ -1,33 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { createStarCursorImages } from './cursor-images';
+	import { isPointerInViewport, listenForPointerExit } from './viewport';
 
 	const GLOW_START_SPEED = 0.24;
 	const GLOW_FULL_SPEED = 1.55;
-	const fragmentAngles = Array.from({ length: 8 }, (_, index) => `${index * 45}deg`);
+	const BURST_DURATION = 420;
 	const NATIVE_CURSOR_TARGET =
 		'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], #initial-loader';
 	const ACTIVE_LENS_TARGET = '.intro.video-playing .intro-title-lens[data-active]';
 
 	type PointerSample = { x: number; y: number; time: number };
-	type Burst = { id: number; x: number; y: number };
+	type Burst = { x: number; y: number; start: number; frame: number; imageIndex: number };
 
-	let cursor: HTMLSpanElement;
+	let glowAnchor: HTMLSpanElement;
 	let glow: HTMLSpanElement;
-	let bursts = $state<Burst[]>([]);
-	let pointerBurst: Burst | null = null;
-
-	function showPointer() {
-		pointerBurst = null;
-		document.documentElement.setAttribute('data-star-pointer', 'active');
-	}
-
-	function finishBurst(id: number) {
-		bursts = bursts.filter((burst) => burst.id !== id);
-		if (pointerBurst?.id === id) showPointer();
-	}
 
 	onMount(() => {
 		const root = document.documentElement;
+		const body = document.body;
 		const motion = window.matchMedia(
 			'(any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference)'
 		);
@@ -39,7 +30,31 @@
 		let targetGlow = 0;
 		let lastFrameTime = 0;
 		let frame = 0;
-		let nextBurst = 0;
+		let activeBurst: Burst | undefined;
+		let cursorImages: ReturnType<typeof createStarCursorImages> = { idle: 'auto', burst: [] };
+
+		function setCursor(image: string) {
+			body.style.setProperty('--star-native-cursor', image);
+		}
+
+		function stopBurst() {
+			if (!activeBurst) return;
+			cancelAnimationFrame(activeBurst.frame);
+			activeBurst = undefined;
+			setCursor(cursorImages.idle);
+		}
+
+		function updateCursorImage() {
+			stopBurst();
+			if (!motion.matches) return;
+			const color = getComputedStyle(root).getPropertyValue('--hero-tunnel-star-1').trim();
+			cursorImages = createStarCursorImages(color);
+			setCursor(cursorImages.idle);
+		}
+
+		updateCursorImage();
+		const theme = new MutationObserver(updateCursorImage);
+		theme.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 
 		function draw(now: number) {
 			frame = 0;
@@ -73,19 +88,20 @@
 		function hide() {
 			if (!visible) return;
 			visible = false;
-			pointerBurst = null;
-			root.removeAttribute('data-star-pointer');
+			body.removeAttribute('data-star-pointer');
+			stopBurst();
 			resetGlow();
 		}
 
-		function positionCursor(x: number, y: number) {
-			cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+		function positionGlow(x: number, y: number) {
+			glowAnchor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 		}
 
 		function move(event: PointerEvent) {
 			if (
 				!motion.matches ||
 				event.pointerType !== 'mouse' ||
+				!isPointerInViewport(event) ||
 				(event.target instanceof Element && event.target.closest(NATIVE_CURSOR_TARGET))
 			) {
 				hide();
@@ -93,18 +109,18 @@
 			}
 
 			const { clientX: x, clientY: y } = event;
-			if (pointerBurst) {
-				if (Math.hypot(x - pointerBurst.x, y - pointerBurst.y) <= 5) return;
-				showPointer();
+			if (activeBurst) {
+				if (Math.hypot(x - activeBurst.x, y - activeBurst.y) <= 5) return;
+				stopBurst();
 			}
 			const time = performance.now();
 			const previous = lastSample;
 			if (previous?.x === x && previous.y === y) return;
 			lastSample = { x, y, time };
-			positionCursor(x, y);
+			positionGlow(x, y);
 			if (!visible) {
 				visible = true;
-				showPointer();
+				body.setAttribute('data-star-pointer', '');
 			}
 			if (!previous) return;
 
@@ -122,70 +138,78 @@
 			}
 		}
 
-		function burst(event: PointerEvent) {
-			if (document.querySelector(ACTIVE_LENS_TARGET)) return;
-			if (!motion.matches || event.pointerType !== 'mouse' || event.button !== 0) return;
-			if (event.target instanceof Element && event.target.closest('#initial-loader')) return;
-			const { clientX: x, clientY: y } = event;
-			const effect = { id: nextBurst++, x, y };
-			bursts.push(effect);
-			if (visible) {
-				pointerBurst = effect;
-				root.setAttribute('data-star-pointer', 'burst');
-				positionCursor(x, y);
-				resetGlow();
-				lastSample = { x, y, time: performance.now() };
+		function drawBurst(now: number) {
+			if (!activeBurst) return;
+			const elapsed = Math.max(0, now - activeBurst.start);
+			if (elapsed >= BURST_DURATION) {
+				stopBurst();
+				return;
 			}
+			const index = Math.floor((elapsed / BURST_DURATION) * cursorImages.burst.length);
+			if (index !== activeBurst.imageIndex) {
+				activeBurst.imageIndex = index;
+				setCursor(cursorImages.burst[index]);
+			}
+			activeBurst.frame = requestAnimationFrame(drawBurst);
+		}
+
+		function burst(event: PointerEvent) {
+			if (
+				!visible ||
+				!cursorImages.burst.length ||
+				!motion.matches ||
+				event.pointerType !== 'mouse' ||
+				event.button !== 0 ||
+				!isPointerInViewport(event) ||
+				(event.target instanceof Element && event.target.closest(NATIVE_CURSOR_TARGET)) ||
+				document.querySelector(ACTIVE_LENS_TARGET)
+			)
+				return;
+
+			stopBurst();
+			resetGlow();
+			setCursor(cursorImages.burst[0]);
+			activeBurst = {
+				x: event.clientX,
+				y: event.clientY,
+				start: performance.now(),
+				frame: requestAnimationFrame(drawBurst),
+				imageIndex: 0
+			};
 		}
 
 		window.addEventListener('pointerover', move, options);
 		window.addEventListener('pointermove', move, options);
 		window.addEventListener('pointerdown', burst, options);
-		window.addEventListener('pointercancel', hide, options);
-		window.addEventListener('blur', hide, options);
-		root.addEventListener('pointerleave', hide, options);
-		document.addEventListener('visibilitychange', hide, options);
+		listenForPointerExit(hide, options);
 		motion.addEventListener(
 			'change',
 			() => {
 				hide();
-				bursts = [];
+				updateCursorImage();
 			},
 			options
 		);
 
 		return () => {
 			listeners.abort();
+			theme.disconnect();
 			hide();
+			body.style.removeProperty('--star-native-cursor');
 		};
 	});
 </script>
 
 <div class="star-effects" aria-hidden="true">
-	<span class="star-cursor" bind:this={cursor}>
+	<span class="star-glow-anchor" bind:this={glowAnchor}>
 		<span class="star-glow" bind:this={glow}></span>
 	</span>
-
-	{#each bursts as burst (burst.id)}
-		<div
-			class="star-burst"
-			style:left={`${burst.x}px`}
-			style:top={`${burst.y}px`}
-			onanimationend={(event) => {
-				if (event.target === event.currentTarget) finishBurst(burst.id);
-			}}
-		>
-			{#each fragmentAngles as angle (angle)}
-				<span class="star-fragment" style:--fragment-angle={angle}></span>
-			{/each}
-		</div>
-	{/each}
 </div>
 
 <style>
-	:global(html[data-star-pointer]),
-	:global(html[data-star-pointer] body) {
-		cursor: none;
+	/* Keep the cursor rule inside the hovered document and let the UA own its image. */
+	:global(body[data-star-pointer]:hover) {
+		cursor: var(--star-native-cursor, auto);
 	}
 
 	.star-effects {
@@ -196,26 +220,12 @@
 		pointer-events: none;
 	}
 
-	.star-cursor {
+	.star-glow-anchor {
 		position: absolute;
 		inset: -8px auto auto -8px;
 		width: 16px;
 		height: 16px;
 		visibility: hidden;
-	}
-
-	.star-cursor::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: radial-gradient(
-			circle,
-			var(--hero-tunnel-star-1) 1.5px,
-			color-mix(in srgb, var(--hero-tunnel-star-1) 88%, transparent) 2.55px,
-			color-mix(in srgb, var(--hero-tunnel-star-1) 65%, transparent) 3.55px,
-			color-mix(in srgb, var(--hero-tunnel-star-1) 29%, transparent) 4.55px,
-			transparent 5.3px
-		);
 	}
 
 	.star-glow {
@@ -229,76 +239,11 @@
 		);
 	}
 
-	:global(html[data-star-pointer='active']) .star-cursor {
+	:global(body[data-star-pointer]:hover) .star-glow-anchor {
 		visibility: visible;
-	}
-
-	.star-burst {
-		--burst-duration: 380ms;
-		--fragment-distance: 16px;
-		--fragment-stretch: 1.5;
-		--fragment-animation: var(--burst-duration) cubic-bezier(0.22, 0.61, 0.36, 1) both;
-		position: absolute;
-		color: var(--hero-tunnel-star-1);
-		filter: drop-shadow(0 0 1.5px var(--background));
-		animation: star-burst var(--burst-duration) linear both;
-	}
-
-	.star-fragment {
-		position: absolute;
-		inset: -4px auto auto -4px;
-		width: 8px;
-		height: 8px;
-		animation: star-fragment var(--fragment-animation);
-	}
-
-	.star-fragment::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: radial-gradient(circle, currentColor 36%, transparent 72%);
-		clip-path: polygon(50% 50%, 100% 29%, 100% 71%);
-		transform-origin: right center;
-		animation: star-fragment-stretch var(--fragment-animation);
-	}
-
-	:global(html:has(.intro.video-playing .intro-title-lens[data-active])),
-	:global(html:has(.intro.video-playing .intro-title-lens[data-active]) body) {
-		cursor: none;
 	}
 
 	:global(html:has(.intro.video-playing .intro-title-lens[data-active])) .star-effects {
 		opacity: 0;
-	}
-
-	@keyframes star-burst {
-		0%,
-		35% {
-			opacity: 1;
-		}
-
-		to {
-			opacity: 0;
-		}
-	}
-
-	@keyframes star-fragment {
-		from {
-			transform: rotate(var(--fragment-angle)) translateX(0) scale(1);
-		}
-
-		to {
-			transform: rotate(var(--fragment-angle)) translateX(var(--fragment-distance)) scale(0.7);
-		}
-	}
-
-	@keyframes star-fragment-stretch {
-		from {
-			transform: scaleX(1);
-		}
-
-		to {
-			transform: scaleX(var(--fragment-stretch));
-		}
 	}
 </style>

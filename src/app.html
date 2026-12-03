@@ -56,11 +56,7 @@
 			<div class="loader-symbol">
 				<svg viewBox="0 0 60 60" aria-hidden="true">
 					<polygon class="hexagon-track" points="30,4 52.5,17 52.5,43 30,56 7.5,43 7.5,17" />
-					<polygon
-						class="hexagon-progress"
-						points="30,4 52.5,17 52.5,43 30,56 7.5,43 7.5,17"
-						pathLength="1"
-					/>
+					<polygon class="hexagon-progress" points="30,4 52.5,17 52.5,43 30,56 7.5,43 7.5,17" />
 				</svg>
 
 				<span class="loader-icon" aria-hidden="true"></span>
@@ -140,14 +136,16 @@
 	}
 
 	.hexagon-progress {
+		--hexagon-length: 156;
+
 		stroke: var(--loading-bar);
 		stroke-width: 2;
 		stroke-linecap: butt;
 
-		stroke-dasharray: 1;
-		stroke-dashoffset: calc(1 - var(--progress, 0));
+		stroke-dasharray: var(--hexagon-length);
+		stroke-dashoffset: var(--hexagon-length);
 
-		transition: stroke-dashoffset 450ms ease;
+		transition: stroke-dashoffset 200ms ease-out;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

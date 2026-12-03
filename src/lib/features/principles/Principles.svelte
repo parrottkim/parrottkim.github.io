@@ -22,6 +22,11 @@
 	}));
 
 	let principles: HTMLElement;
+	let stage: ReturnType<typeof bindPrinciples>;
+
+	export function prepareReturn() {
+		return stage?.prepareReturn();
+	}
 
 	onMount(() => {
 		const page = principles.closest('main');
@@ -31,7 +36,7 @@
 		const motion = gsap.matchMedia();
 
 		motion.add('(prefers-reduced-motion: no-preference)', () => {
-			const stage = bindPrinciples(page, principles, () => {
+			stage = bindPrinciples(page, principles, () => {
 				const { top, height } = principles.getBoundingClientRect();
 				const centeredTop = top + (height - window.innerHeight) / 2;
 				const introTop = intro?.getBoundingClientRect().top ?? centeredTop;
@@ -39,7 +44,10 @@
 				return window.scrollY + Math.max(introTop, centeredTop);
 			});
 
-			return () => stage?.destroy();
+			return () => {
+				stage?.destroy();
+				stage = undefined;
+			};
 		});
 
 		return () => motion.revert();

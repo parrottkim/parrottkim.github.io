@@ -1,9 +1,14 @@
+import { createGpuContours, type ContourCrop } from './contour-shader';
+
 const MAX_FRAME_DIMENSION = 1920;
-const MAX_CONTOUR_DIMENSION = 768;
+const MAX_GPU_CONTOUR_DIMENSION = 768;
+const MAX_CPU_CONTOUR_DIMENSION = 512;
 const FRAME_INTERVAL = 1000 / 30;
+const CPU_CONTOUR_INTERVAL = 1000 / 15;
+const CPU_SCROLL_SETTLE = 120;
 const MAX_BLUR_DIMENSION = 320;
 const BLUR_INTERVAL = 1000 / 24;
-const BLUR_FILTER = 'blur(1.2px) saturate(0.85)';
+const BLUR_FILTER = 'blur(1.8px)';
 const MIN_EDGE_CONTRAST = 30;
 const FULL_EDGE_CONTRAST = 76;
 const MIN_EDGE_STRENGTH = (MIN_EDGE_CONTRAST * 4) ** 2;
@@ -66,9 +71,62 @@ function traceContours(
 	}
 }
 
-/** A low-resolution, spatially masked blur pass. No second video decoder or backdrop read. */
-function createPeripheralBlur(video: HTMLVideoElement, fullscreen: HTMLElement) {
-	const canvas = fullscreen.querySelector<HTMLCanvasElement>('.intro-fullscreen-blur');
+function createCpuContours(video: HTMLVideoElement) {
+	const canvas = document.createElement('canvas');
+	const contours = canvas.getContext('2d');
+	const source = document.createElement('canvas');
+	const sampler = source.getContext('2d', { alpha: false, willReadFrequently: true });
+	if (!contours || !sampler) return;
+
+	let result: ImageData;
+	let luminance: Uint8ClampedArray;
+	let edgeStrength: Float32Array;
+	let edgeDirection: Int16Array;
+	let tint = '';
+	let canTrace = true;
+	return {
+		canvas,
+		setTint(color: string) {
+			tint = color;
+		},
+		resize(width: number, height: number) {
+			canvas.width = source.width = width;
+			canvas.height = source.height = height;
+			sampler.imageSmoothingQuality = 'high';
+			result = contours.createImageData(width, height);
+			luminance = new Uint8ClampedArray(width * height);
+			edgeStrength = new Float32Array(luminance.length);
+			edgeDirection = new Int16Array(luminance.length);
+		},
+		draw({ x, y, w, h }: ContourCrop) {
+			if (!canTrace) return false;
+			const { width, height } = result;
+			if (x > 0 || y > 0 || x + w < 1 || y + h < 1) sampler.clearRect(0, 0, width, height);
+			sampler.drawImage(video, x * width, y * height, w * width, h * height);
+			let sampledFrame: ImageData;
+			try {
+				sampledFrame = sampler.getImageData(0, 0, width, height);
+			} catch {
+				canTrace = false;
+				return false;
+			}
+			traceContours(sampledFrame, result, luminance, edgeStrength, edgeDirection);
+			contours.putImageData(result, 0, 0);
+			contours.globalCompositeOperation = 'source-in';
+			contours.fillStyle = tint;
+			contours.fillRect(0, 0, width, height);
+			contours.globalCompositeOperation = 'source-over';
+			return true;
+		},
+		destroy() {
+			canvas.remove();
+		}
+	};
+}
+
+/** The handoff uses this low-resolution filtered image over the tunnel background. */
+function createFullscreenFilter(video: HTMLVideoElement, fullscreen: HTMLElement) {
+	const canvas = fullscreen.querySelector<HTMLCanvasElement>('.intro-fullscreen-filter');
 	const context = canvas?.getContext('2d');
 	if (!canvas || !context) return;
 
@@ -175,30 +233,39 @@ function createPeripheralBlur(video: HTMLVideoElement, fullscreen: HTMLElement) 
 export function createIntroVideoRenderer(
 	video: HTMLVideoElement,
 	imageCanvas: HTMLCanvasElement,
-	contourCanvas: HTMLCanvasElement,
+	contourLayer: HTMLElement,
 	lensLayer?: HTMLElement | null,
 	fullscreenLayer?: HTMLElement | null,
 	onFrame?: () => void
 ) {
 	const image = imageCanvas.getContext('2d', { alpha: false });
-	const contours = contourCanvas.getContext('2d');
+	if (!image) return;
 	const lensCanvas = lensLayer?.querySelector('canvas');
 	const lens = lensCanvas?.getContext('2d', { alpha: false });
-	const source = document.createElement('canvas');
-	const sampler = source.getContext('2d', { willReadFrequently: true });
-	if (!image || !contours || !sampler) return;
-	const peripheral = fullscreenLayer ? createPeripheralBlur(video, fullscreenLayer) : undefined;
+	let gpu: ReturnType<typeof createGpuContours>;
+	try {
+		gpu = createGpuContours(video);
+	} catch (error) {
+		console.warn('[Intro] GPU contour initialization failed', error);
+	}
+	const contours = gpu ?? createCpuContours(video);
+	if (contours) {
+		contourLayer.append(contours.canvas);
+		contours.setTint(getComputedStyle(contourLayer).color);
+	}
+	const fullscreenFilter = fullscreenLayer
+		? createFullscreenFilter(video, fullscreenLayer)
+		: undefined;
+	const pageStyle = imageCanvas.closest('main')?.style;
 
-	let result: ImageData | undefined;
-	let luminance = new Uint8ClampedArray(0);
-	let edgeStrength = new Float32Array(0);
-	let edgeDirection = new Int16Array(0);
+	let sized = false;
 	let frame = 0;
 	let lastDraw = -Infinity;
 	let lastVideoTime = -1;
-	let canTrace = true;
+	let lastContourDraw = -Infinity;
+	let lastScrollTime = -Infinity;
+	let contourDirty = true;
 	let lensVisible = false;
-	let tint = getComputedStyle(contourCanvas).color;
 	let lastCrop = '';
 
 	function drawLens() {
@@ -218,29 +285,38 @@ export function createIntroVideoRenderer(
 		const imageScale = Math.min(window.devicePixelRatio || 1, MAX_FRAME_DIMENSION / longestSide);
 		const imageWidth = Math.max(1, Math.round(width * imageScale));
 		const imageHeight = Math.max(1, Math.round(height * imageScale));
-		if (result && imageCanvas.width === imageWidth && imageCanvas.height === imageHeight) return;
+		const limit = gpu ? MAX_GPU_CONTOUR_DIMENSION : MAX_CPU_CONTOUR_DIMENSION;
+		const contourScale = Math.min(1, limit / longestSide);
+		const columns = Math.max(1, Math.round(width * contourScale));
+		const rows = Math.max(1, Math.round(height * contourScale));
+		if (
+			sized &&
+			imageCanvas.width === imageWidth &&
+			imageCanvas.height === imageHeight &&
+			(!contours || (contours.canvas.width === columns && contours.canvas.height === rows))
+		)
+			return;
 
 		imageCanvas.width = imageWidth;
 		imageCanvas.height = imageHeight;
-		const contourScale = Math.min(1, MAX_CONTOUR_DIMENSION / longestSide);
-		const columns = Math.max(1, Math.round(width * contourScale));
-		const rows = Math.max(1, Math.round(height * contourScale));
-		contourCanvas.width = source.width = columns;
-		contourCanvas.height = source.height = rows;
-		sampler.imageSmoothingQuality = 'high';
-		result = contours.createImageData(columns, rows);
-		luminance = new Uint8ClampedArray(columns * rows);
-		edgeStrength = new Float32Array(luminance.length);
-		edgeDirection = new Int16Array(luminance.length);
+		contours?.resize(columns, rows);
+		sized = true;
 		lastVideoTime = -1;
+		contourDirty = true;
+		contourLayer.removeAttribute('data-contours-ready');
 	});
-	resize.observe(contourCanvas);
+	resize.observe(contourLayer);
 
 	const theme = new MutationObserver(() => {
-		tint = getComputedStyle(contourCanvas).color;
-		lastVideoTime = -1;
+		contours?.setTint(getComputedStyle(contourLayer).color);
+		contourDirty = true;
 	});
 	theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+	function onScroll() {
+		lastScrollTime = performance.now();
+	}
+	if (contours && !gpu) window.addEventListener('scroll', onScroll, { passive: true });
 
 	function getCrop() {
 		const { width, height } = imageCanvas;
@@ -270,9 +346,9 @@ export function createIntroVideoRenderer(
 
 	const draw = (now: number) => {
 		frame = requestAnimationFrame(draw);
-		peripheral?.draw(now);
+		fullscreenFilter?.draw(now);
 		if (
-			!result ||
+			!sized ||
 			video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
 			video.videoWidth === 0 ||
 			video.videoHeight === 0 ||
@@ -280,40 +356,58 @@ export function createIntroVideoRenderer(
 		)
 			return;
 
+		const titleReveal = pageStyle?.getPropertyValue('--intro-title-reveal');
+		const traceVisible = Number(titleReveal || 0) > 0;
+		if (!traceVisible && contourLayer.hasAttribute('data-contours-ready')) {
+			contourLayer.removeAttribute('data-contours-ready');
+			contourDirty = true;
+		}
+		// Draw the first frame for the fullscreen handoff, then skip hidden title layers.
+		if (lastVideoTime >= 0 && !lensVisible && titleReveal === '0') return;
+
 		const { width, height } = imageCanvas;
 		const crop = getCrop();
 		const cropKey = [crop.x, crop.y, crop.w, crop.h].map((v) => Math.round(v * 10)).join(':');
-		if (video.currentTime === lastVideoTime && cropKey === lastCrop) return;
-
-		// If overhang extends past the video, clear uncovered pixels rather than leaving stale frames.
-		if (crop.x > 0 || crop.y > 0 || crop.x + crop.w < width || crop.y + crop.h < height) {
-			image.clearRect(0, 0, width, height);
+		const videoTime = video.currentTime;
+		const uncovered =
+			crop.x > 0 || crop.y > 0 || crop.x + crop.w < width || crop.y + crop.h < height;
+		if (videoTime !== lastVideoTime || cropKey !== lastCrop) {
+			// Clear any overhang outside the video to avoid leaving stale pixels.
+			if (uncovered) image.clearRect(0, 0, width, height);
+			image.drawImage(video, crop.x, crop.y, crop.w, crop.h);
+			lastDraw = now;
+			lastVideoTime = videoTime;
+			lastCrop = cropKey;
+			contourDirty = true;
+			onFrame?.();
+			drawLens();
 		}
-		image.drawImage(video, crop.x, crop.y, crop.w, crop.h);
-		lastDraw = now;
-		lastVideoTime = video.currentTime;
-		lastCrop = cropKey;
-		onFrame?.();
-		drawLens();
 
-		if (!canTrace) return;
-		const { width: columns, height: rows } = result;
-		sampler.drawImage(imageCanvas, 0, 0, columns, rows);
-		let sampledFrame: ImageData;
-		try {
-			sampledFrame = sampler.getImageData(0, 0, columns, rows);
-		} catch {
-			canTrace = false;
-			contours.clearRect(0, 0, columns, rows);
+		if (!contours || !contourDirty || !traceVisible) return;
+		// Only the CPU fallback needs to stay out of the transition and scroll frames.
+		if (
+			!gpu &&
+			(pageStyle?.getPropertyValue('--content-pointer-events') === 'none' ||
+				now - lastScrollTime < CPU_SCROLL_SETTLE ||
+				now - lastContourDraw < CPU_CONTOUR_INTERVAL)
+		)
+			return;
+
+		if (
+			!contours.draw({
+				x: crop.x / width,
+				y: crop.y / height,
+				w: crop.w / width,
+				h: crop.h / height
+			})
+		) {
+			contourLayer.removeAttribute('data-contours-ready');
 			return;
 		}
-		traceContours(sampledFrame, result, luminance, edgeStrength, edgeDirection);
-
-		contours.putImageData(result, 0, 0);
-		contours.globalCompositeOperation = 'source-in';
-		contours.fillStyle = tint;
-		contours.fillRect(0, 0, columns, rows);
-		contours.globalCompositeOperation = 'source-over';
+		lastContourDraw = now;
+		contourDirty = false;
+		if (!contourLayer.hasAttribute('data-contours-ready'))
+			contourLayer.setAttribute('data-contours-ready', gpu ? 'gpu' : 'cpu');
 	};
 
 	function stop() {
@@ -325,7 +419,7 @@ export function createIntroVideoRenderer(
 		start() {
 			if (!frame) {
 				lastVideoTime = -1;
-				peripheral?.reset();
+				fullscreenFilter?.reset();
 				frame = requestAnimationFrame(draw);
 			}
 		},
@@ -338,10 +432,12 @@ export function createIntroVideoRenderer(
 		stop,
 		destroy() {
 			stop();
+			window.removeEventListener('scroll', onScroll);
 			resize.disconnect();
 			theme.disconnect();
-			peripheral?.destroy();
-			contours.clearRect(0, 0, contourCanvas.width, contourCanvas.height);
+			fullscreenFilter?.destroy();
+			contourLayer.removeAttribute('data-contours-ready');
+			contours?.destroy();
 		}
 	};
 }
