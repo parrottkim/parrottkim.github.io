@@ -609,7 +609,7 @@
 <style>
 	.hero {
 		position: relative;
-		height: var(--hero-height, 240svh);
+		height: 240svh;
 	}
 
 	@media (prefers-reduced-motion: no-preference) {

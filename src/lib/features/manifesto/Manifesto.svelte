@@ -65,7 +65,7 @@
 		display: grid;
 		align-items: center;
 		min-block-size: clamp(12rem, 23vw, 24rem);
-		margin-block: var(--principles-gap);
+		margin-block: clamp(7rem, 12vw, 20rem);
 		padding-block: clamp(1.25rem, 2vw, 2.25rem);
 		overflow: hidden;
 

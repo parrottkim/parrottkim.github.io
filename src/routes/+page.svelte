@@ -12,7 +12,6 @@
 
 	let hero = $state.raw<{ model: GLTF; environment: DataTexture | null; onReady: () => void }>();
 	let playIntro = $state(false);
-	let principles = $state.raw<ReturnType<typeof Principles>>();
 
 	onMount(() => {
 		const loader = document.getElementById('initial-loader');
@@ -116,19 +115,14 @@
 	{#if hero}
 		<Hero model={hero.model} environment={hero.environment} onReady={hero.onReady} {playIntro} />
 		<Intro />
-		<Principles bind:this={principles} />
-		<SelectedWorks model={models.iphone} preparePreviousStage={() => principles?.prepareReturn()} />
+		<Principles />
+		<SelectedWorks model={models.iphone} />
 		<Manifesto />
 		<About />
 	{/if}
 </main>
 
 <style>
-	main {
-		--hero-height: 240svh;
-		--principles-gap: clamp(7rem, 12vw, 20rem);
-	}
-
 	main.loaded {
 		padding-block-end: 12svh;
 	}

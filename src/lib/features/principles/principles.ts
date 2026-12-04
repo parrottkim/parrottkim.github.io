@@ -305,14 +305,6 @@ export function bindPrinciples(page: HTMLElement, section: HTMLElement, start: (
 	page.addEventListener('hero-reveal-leave', leaveContent);
 
 	return {
-		prepareReturn() {
-			if (!ready || destroyed || !isContentVisible()) return;
-
-			suspendedBack = false;
-			completed = true;
-			render(items.length - 1, true);
-			return { position: anchor, enter: () => hold(true) };
-		},
 		destroy() {
 			destroyed = true;
 

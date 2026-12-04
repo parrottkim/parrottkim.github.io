@@ -3,6 +3,7 @@ import type { gsap } from 'gsap';
 const TRAIL_ARRIVAL_BEATS = [0, 0.027, 0.12, 0.145, 0.18, 0.294, 0.31, 0.368, 0.423, 0.49, 0.55];
 const TRAIL_ARRIVAL_DEADLINE = 1.52;
 const TRAIL_EXIT_BEATS = [0, 0.019, 0.061, 0.069, 0.109, 0.13, 0.138, 0.176, 0.183, 0.207, 0.23];
+const TRAIL_HEAD_FADE_IN_DURATION = 0.12;
 
 export const coverTrails = [
 	{
@@ -65,36 +66,33 @@ export const coverTrails = [
 type CoverElements = {
 	cover: HTMLDivElement;
 	coverBackground: HTMLDivElement;
-	waveInk: SVGGElement;
-	coverType: HTMLDivElement;
-	deviceReveal: { progress: number };
-	redrawDevice: () => void;
-	coverCue: HTMLParagraphElement;
+	coverWaves: SVGSVGElement;
 };
 
-/** Match SVG mask glyphs to the measured HTML layout and baseline. */
-export function measureCoverTypography({ coverType }: CoverElements) {
-	const lines = coverType.querySelectorAll<HTMLElement>('[data-cover-line]');
-	for (const line of Array.from(lines).slice(1)) {
-		const art = line.querySelector<SVGSVGElement>('[data-cover-outline]');
-		const baseline = line.querySelector<HTMLElement>('[data-cover-baseline]');
-		if (!art || !baseline) continue;
+/** Align the SVG mask with the same letter spacing and baseline as the first row. */
+export function measureCoverTypography(coverType: HTMLDivElement) {
+	for (const art of coverType.querySelectorAll<SVGSVGElement>('[data-cover-outline]')) {
+		const line = art.parentElement;
+		const baseline = line?.querySelector<HTMLElement>('[data-cover-baseline]');
+		if (!line || !baseline) continue;
 		const rect = art.getBoundingClientRect();
 		if (!rect.width || !rect.height) continue;
 		const y = baseline.getBoundingClientRect().top - rect.top;
-		line.querySelectorAll<HTMLElement>('[data-cover-layout]').forEach((span) => {
-			const index = span.dataset.coverLayout;
-			const x = span.getBoundingClientRect().left - rect.left;
-			art.querySelectorAll<SVGTextElement>(`[data-cover-glyph="${index}"]`).forEach((glyph) => {
-				glyph.setAttribute('x', String(x));
-				glyph.setAttribute('y', String(y));
-			});
-		});
+		const positions = Array.from(
+			line.querySelectorAll<HTMLElement>('[data-cover-layout]'),
+			(span) => span.getBoundingClientRect().left - rect.left
+		);
+		for (const glyph of art.querySelectorAll<SVGTextElement>('[data-cover-glyph]')) {
+			const x = positions[Number(glyph.dataset.coverGlyph)];
+			if (x === undefined) continue;
+			glyph.setAttribute('x', String(x));
+			glyph.setAttribute('y', String(y));
+		}
 	}
 }
 
-function shuffleTrailGroups(waveInk: SVGGElement) {
-	const groups = Array.from(waveInk.querySelectorAll('[data-cover-trail]'));
+function shuffleTrailGroups(coverWaves: SVGSVGElement) {
+	const groups = Array.from(coverWaves.querySelectorAll('[data-cover-trail]'));
 	// Assign each trail a beat once so reversing retraces the same order.
 	for (let index = groups.length - 1; index > 0; index--) {
 		const other = Math.floor(Math.random() * (index + 1));
@@ -103,88 +101,121 @@ function shuffleTrailGroups(waveInk: SVGGElement) {
 	return groups;
 }
 
-/** The same timeline restores the cover on reverse, without touching arrival glyph opacity. */
+function addTrailHeadVisibility(
+	timeline: gsap.core.Timeline,
+	head: SVGPathElement,
+	start: number,
+	duration: number
+) {
+	timeline
+		.fromTo(
+			head,
+			{ attr: { opacity: 0 } },
+			{
+				attr: { opacity: 1 },
+				duration: TRAIL_HEAD_FADE_IN_DURATION,
+				ease: 'none',
+				immediateRender: false
+			},
+			start
+		)
+		.set(head, { attr: { opacity: 0 } }, start + duration);
+}
+
 export function addCoverExit(
 	timeline: gsap.core.Timeline,
-	{ cover, coverBackground, waveInk, coverType, coverCue }: CoverElements
+	{ cover, coverBackground, coverWaves }: CoverElements
 ) {
-	// Clear the title from the bottom up before revealing the first project.
-	const lines = Array.from(coverType.querySelectorAll<HTMLElement>('[data-cover-line]')).reverse();
-	lines.forEach((line, row) => {
-		const start = row * 0.055;
-		timeline
-			.fromTo(
-				line,
-				{ opacity: 1 },
-				{ opacity: 0.35, duration: 0.055, ease: 'none', immediateRender: false },
-				start
-			)
-			.to(line, { opacity: 0.8, duration: 0.04, ease: 'none' }, start + 0.055)
-			.to(line, { opacity: 0, duration: 0.145, ease: 'none' }, start + 0.095);
-	});
-
-	// Erase each trail from its origin, with the bright head following the cut.
-	// Explicit start values avoid capturing the unrevealed arrival state.
-	shuffleTrailGroups(waveInk).forEach((group, index) => {
+	// The bright head travels with the cut, erasing each trail from its origin.
+	shuffleTrailGroups(coverWaves).forEach((group, index) => {
 		const [trail, head] = group.querySelectorAll('path');
-		const start = 0.22 + TRAIL_EXIT_BEATS[Math.min(index, TRAIL_EXIT_BEATS.length - 1)];
-		const duration = 0.31 + Math.random() * 0.18;
+		const start = 0.22 + 2 * TRAIL_EXIT_BEATS[Math.min(index, TRAIL_EXIT_BEATS.length - 1)];
+		const duration = 0.64 + Math.random() * 0.16;
+
 		timeline
 			.fromTo(
 				trail,
 				{ attr: { 'stroke-dashoffset': 0 } },
-				{ attr: { 'stroke-dashoffset': -100 }, duration, ease: 'none', immediateRender: false },
+				{
+					attr: { 'stroke-dashoffset': -100 },
+					duration,
+					ease: 'sine.inOut',
+					immediateRender: false
+				},
 				start
 			)
 			.fromTo(
 				head,
 				{ attr: { 'stroke-dashoffset': 3.8 } },
-				{ attr: { 'stroke-dashoffset': -100 }, duration, ease: 'none', immediateRender: false },
+				{
+					attr: { 'stroke-dashoffset': -100 },
+					duration,
+					ease: 'sine.inOut',
+					immediateRender: false
+				},
 				start
 			);
+		addTrailHeadVisibility(timeline, head, start, duration);
 	});
 
 	return timeline
-		.fromTo(coverCue, { opacity: 1 }, { opacity: 0, duration: 0.12, immediateRender: false }, 0)
 		.fromTo(
 			coverBackground,
 			{ opacity: 1 },
-			{ opacity: 0, duration: 0.2, ease: 'sine.inOut' },
-			0.25
+			{ opacity: 0, duration: 1.13, ease: 'sine.inOut', immediateRender: false },
+			0.45
 		)
-		.fromTo(cover, { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.01, ease: 'none' }, 0.95);
+		.fromTo(
+			cover,
+			{ autoAlpha: 1 },
+			{ autoAlpha: 0, duration: 0.24, ease: 'sine.inOut', immediateRender: false },
+			1.48
+		);
 }
 
-/** Append the existing trail and typography arrival in the parent's GSAP context. */
-export function addCoverArrival(
-	arrival: gsap.core.Timeline,
-	{ waveInk, coverType, deviceReveal, redrawDevice, coverCue }: CoverElements
-) {
-	shuffleTrailGroups(waveInk).forEach((group, index) => {
+export function addCoverTypographyExit(timeline: gsap.core.Timeline, coverType: HTMLDivElement) {
+	return timeline.fromTo(
+		coverType,
+		{ opacity: 1, yPercent: 0 },
+		{ opacity: 0, yPercent: -12, duration: 0.46, ease: 'sine.inOut', immediateRender: false }
+	);
+}
+
+export function addCoverWavesArrival(timeline: gsap.core.Timeline, { coverWaves }: CoverElements) {
+	shuffleTrailGroups(coverWaves).forEach((group, index) => {
 		const [trail, head] = group.querySelectorAll('path');
 		const delay = TRAIL_ARRIVAL_BEATS[Math.min(index, TRAIL_ARRIVAL_BEATS.length - 1)];
+
 		const duration = Math.min(0.72 + Math.random() * 0.37, TRAIL_ARRIVAL_DEADLINE - delay);
-		// The leading dash overlaps the end of the growing trail as they travel.
-		arrival
+
+		timeline
 			.to(trail, { attr: { 'stroke-dashoffset': 0 }, duration, ease: 'none' }, delay)
 			.to(head, { attr: { 'stroke-dashoffset': -100 }, duration, ease: 'none' }, delay);
+		addTrailHeadVisibility(timeline, head, delay, duration);
 	});
-	// Fixed, reproducible per-character flicker. Scrubbing back reverses the same sequence.
-	const titleStart = arrival.duration() + 0.12;
-	// Draw the frame and component contours in staged, distance-based order.
-	arrival.fromTo(
-		deviceReveal,
-		{ progress: 0 },
-		{
-			progress: 1,
-			duration: 1.1,
-			ease: 'none',
-			immediateRender: false,
-			onUpdate: redrawDevice
-		},
-		titleStart
-	);
 
+	return timeline;
+}
+
+export function addProjectPhoneDrawing(
+	timeline: gsap.core.Timeline,
+	reveal: { progress: number },
+	start: number,
+	duration: number
+) {
+	return timeline.fromTo(
+		reveal,
+		{ progress: 0 },
+		{ progress: 1, duration, ease: 'sine.inOut' },
+		start
+	);
+}
+
+export function addCoverTypographyArrival(
+	timeline: gsap.core.Timeline,
+	coverType: HTMLDivElement,
+	titleStart: number
+) {
 	const lines = coverType.querySelectorAll<HTMLElement>('[data-cover-line]');
 	lines.forEach((line, row) => {
 		const chars = line.querySelectorAll<HTMLElement>('[data-cover-layout]');
@@ -195,7 +226,7 @@ export function addCoverArrival(
 			);
 			const delay = ((index * 7 + row * 3) % chars.length) * 0.014;
 			const start = titleStart + row * 0.16 + delay;
-			arrival
+			timeline
 				.fromTo(
 					glyphs,
 					{ opacity: 0 },
@@ -206,9 +237,6 @@ export function addCoverArrival(
 				.to(glyphs, { opacity: 1, duration: 0.08, ease: 'none' }, start + 0.1);
 		});
 	});
-	return arrival.fromTo(
-		coverCue,
-		{ opacity: 0, y: 6 },
-		{ opacity: 1, y: 0, duration: 0.2, ease: 'sine.out' }
-	);
+
+	return timeline;
 }
