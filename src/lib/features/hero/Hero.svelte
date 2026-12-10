@@ -11,7 +11,21 @@
 		scrollToImmediately
 	} from '#lib/scroll/scroll.ts';
 	import { createHeroScene } from './scene';
-	import { getTunnelBurst, type TunnelTransition } from './tunnel';
+	import { getTunnelBurst, tunnelBurst, type TunnelTransition } from './tunnel';
+
+	const heroMotion = {
+		opening: { initialScale: 3.5, duration: 2.2, fadeDuration: 0.9 },
+		handoff: {
+			zoomDuration: 0.9,
+			videoDelay: 0.06,
+			backgroundFadeDuration: 0.4,
+			titleDuration: 0.66,
+			burstAtTitleProgress: 1 / 3,
+			exitDuration: 0.86,
+			approachResumeDuration: 0.1,
+			reverseSpeed: 1.35
+		}
+	};
 
 	let {
 		model,
@@ -70,12 +84,6 @@
 		const { pivot, setLidProgress, setScreenActive, updateTransition } = heroScene;
 		let releaseIntroScroll = skipIntro ? undefined : lockScroll();
 
-		function smoothstep(start: number, end: number, value: number) {
-			const t = MathUtils.clamp((value - start) / (end - start), 0, 1);
-
-			return t * t * (3 - 2 * t);
-		}
-
 		let phase: Phase = 'opening';
 
 		const openingState = {
@@ -103,14 +111,14 @@
 			const motion = phase === 'entering' || phase === 'leaving' ? phase : 'normal';
 			updateTransition(transitionState, motion);
 
-			const decorationOpacity = 1 - smoothstep(0.08, 0.7, transitionState.zoom);
+			const decorationOpacity = 1 - MathUtils.smoothstep(transitionState.zoom, 0.08, 0.7);
 			const { exitProgress } = transitionState;
 			const handoff = handoffState.progress;
 			const burst = getTunnelBurst(exitProgress);
 			const contentReveal = handoffState.videoReady;
 
 			// Crossfade the full-size blurred frame into the masked title and contours.
-			const titleReveal = smoothstep(0.08, 0.92, handoff);
+			const titleReveal = MathUtils.smoothstep(handoff, 0.08, 0.92);
 			const fullscreenReveal = contentReveal * (1 - titleReveal);
 
 			// Keep the original glyph zoom synchronized with the star burst.
@@ -129,20 +137,19 @@
 			page.style.setProperty('--content-pointer-events', phase === 'content' ? 'auto' : 'none');
 		}
 
-		const zoomDuration = 0.9;
-		const handoffDelay = 0.06;
+		const {
+			zoomDuration,
+			videoDelay: handoffDelay,
+			backgroundFadeDuration,
+			titleDuration: titleHandoffDuration,
+			burstAtTitleProgress,
+			exitDuration,
+			approachResumeDuration
+		} = heroMotion.handoff;
 		const backgroundFadeStart = zoomDuration + handoffDelay;
-		const backgroundFadeDuration = 0.4;
 		const titleHandoffStart = backgroundFadeStart + backgroundFadeDuration;
-		const titleHandoffDuration = 0.66;
-
-		// Preserve the original 0.86s exit and 0.28–0.96 burst window.
-		// Begin the burst one third of the way into the title handoff.
-		const exitDuration = 0.86;
-		const burstLead = 0.28;
-		const burstStart = titleHandoffStart + titleHandoffDuration / 3;
-		const exitStart = burstStart - exitDuration * burstLead;
-		const approachResumeDuration = 0.1;
+		const burstStart = titleHandoffStart + titleHandoffDuration * burstAtTitleProgress;
+		const exitStart = burstStart - exitDuration * tunnelBurst.start;
 		const transition = gsap.timeline({
 			paused: true,
 
@@ -268,7 +275,7 @@
 
 			section.dispatchEvent(new Event('hero-reveal-leave', { bubbles: true }));
 			renderTransition();
-			transition.timeScale(1.35).reverse();
+			transition.timeScale(heroMotion.handoff.reverseSpeed).reverse();
 		}
 
 		function handleDirection(direction: 1 | -1, isNewGesture: boolean) {
@@ -381,7 +388,7 @@
 
 					onUpdate: () => {
 						if (phase === 'opening') {
-							setLidProgress(smoothstep(0, 1, openingState.progress));
+							setLidProgress(MathUtils.smoothstep(openingState.progress, 0, 1));
 						}
 					}
 				});
@@ -412,7 +419,7 @@
 					const progress = MathUtils.clamp((y - start) / Math.max(1, end - start), 0, 1);
 
 					openingState.progress = progress;
-					setLidProgress(smoothstep(0, 1, progress));
+					setLidProgress(MathUtils.smoothstep(progress, 0, 1));
 					phase = 'opening';
 					transition.pause().progress(0, true);
 				}
@@ -444,7 +451,8 @@
 				initializeScrollTrigger();
 			}
 		} else {
-			pivot.scale.setScalar(3.5);
+			const { initialScale, duration, fadeDuration } = heroMotion.opening;
+			pivot.scale.setScalar(initialScale);
 
 			introTimeline = gsap
 				.timeline({
@@ -472,14 +480,14 @@
 					introState,
 					{
 						progress: 1,
-						duration: 2.2,
+						duration,
 						ease: 'power3.out',
 						onUpdate: () => {
 							const p = introState.progress;
 
 							setLidProgress(1 - p);
 							pivot.rotation.y = Math.PI * 2 * p;
-							pivot.scale.setScalar(MathUtils.lerp(3.5, 1, p));
+							pivot.scale.setScalar(MathUtils.lerp(initialScale, 1, p));
 						}
 					},
 					0
@@ -487,7 +495,7 @@
 				.fromTo(
 					[heroCanvas, glow],
 					{ opacity: 0 },
-					{ opacity: 1, duration: 0.9, ease: 'power1.inOut' },
+					{ opacity: 1, duration: fadeDuration, ease: 'power1.inOut' },
 					0
 				);
 		}

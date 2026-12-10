@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { gsap } from 'gsap';
-	import { isPointerInViewport, listenForPointerExit } from '#lib/components/pointer/viewport.ts';
 	import { videos } from '#lib/resources/index.ts';
+	import { bindIntroLens } from './intro-lens';
 	import { createIntroVideoRenderer } from './video-contours';
 
 	const titleLines = ['좋은 경험을 만드는,', '이유를 담은 디자인.'];
@@ -31,98 +31,14 @@
 			video.muted = true;
 			video.playsInline = true;
 			fullscreen.append(video);
-			const hover = new AbortController();
-			const page = layer.closest('main');
-			const root = document.documentElement;
-			let currentRadius = 0;
-
-			const hideLens = () => {
-				currentRadius = 0;
-				lens?.style.setProperty('clip-path', 'circle(0)');
-				lens?.style.removeProperty('--intro-lens-opacity');
-				lens?.removeAttribute('data-open');
-				root.style.removeProperty('--intro-lens-progress');
-				renderer.setLensVisible(false);
-			};
-
-			if (lens && window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches) {
-				const options = { passive: true, signal: hover.signal };
-				let pointer: { x: number; y: number } | null = null;
-
-				const updateLens = (_time: number, deltaMs: number) => {
-					if (!pointer || document.hidden || !videoPlaying || !inView) {
-						hideLens();
-						return;
-					}
-					const { left, top, width, height } = image.getBoundingClientRect();
-					if (!width || !height || !image.clientWidth) {
-						hideLens();
-						return;
-					}
-					const x = pointer.x - left;
-					const y = pointer.y - top;
-					const maxRadius = Math.max(44, Math.min(window.innerWidth * 0.065, 104));
-					const ready = page?.style.getPropertyValue('--content-pointer-events') !== 'none';
-					// Begin closing before the lens reaches the canvas boundary.
-					const edgeDistance = Math.max(0, Math.min(x, y, width - x, height - y));
-					const edgeProgress = Math.min(1, edgeDistance / (maxRadius * 1.5));
-					const edgeEase = edgeProgress * edgeProgress * (3 - 2 * edgeProgress);
-					const targetRadius = ready ? Math.min(edgeDistance, maxRadius * edgeEase) : 0;
-					const damping = 1 - Math.exp(-Math.max(0, Math.min(deltaMs, 50)) / 65);
-					// Damping must never leave the visible circle beyond the current edge.
-					currentRadius = Math.min(
-						edgeDistance,
-						currentRadius + (targetRadius - currentRadius) * damping
-					);
-					if (targetRadius === 0 && currentRadius < 0.3) {
-						hideLens();
-						return;
-					}
-					const scale = width / image.clientWidth;
-					lens.style.clipPath = `circle(${currentRadius / scale}px at ${(x / width) * 100}% ${(y / height) * 100}%)`;
-					lens.style.setProperty('--intro-lens-opacity', String(Math.min(1, currentRadius / 12)));
-					lens.toggleAttribute('data-open', currentRadius > 0.3);
-					root.style.setProperty('--intro-lens-progress', String(Math.min(1, currentRadius / 18)));
-					renderer.setLensVisible(true);
-				};
-
-				const clearPointer = () => {
-					pointer = null;
-					hideLens();
-				};
-				const trackPointer = (event: PointerEvent) => {
-					if (event.pointerType !== 'mouse' || !isPointerInViewport(event)) {
-						clearPointer();
-						return;
-					}
-					pointer = { x: event.clientX, y: event.clientY };
-				};
-				window.addEventListener('pointerover', trackPointer, options);
-				window.addEventListener('pointermove', trackPointer, options);
-				// Wheel coordinates also cover a stationary mouse during Hero handoff.
-				window.addEventListener(
-					'wheel',
-					(event) => {
-						if (!event.ctrlKey && isPointerInViewport(event))
-							pointer = { x: event.clientX, y: event.clientY };
-					},
-					{ ...options, capture: true }
-				);
-				listenForPointerExit(clearPointer, options);
-				gsap.ticker.add(updateLens);
-				hover.signal.addEventListener(
-					'abort',
-					() => {
-						gsap.ticker.remove(updateLens);
-						hideLens();
-					},
-					{ once: true }
-				);
-			}
+			const lensMotion =
+				lens && window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches
+					? bindIntroLens(lens, image, () => videoPlaying && inView, renderer.setLensVisible)
+					: undefined;
 
 			const showFallback = () => {
 				videoPlaying = false;
-				hideLens();
+				lensMotion?.hide();
 				renderer.stop();
 			};
 
@@ -141,7 +57,7 @@
 						}
 					);
 				} else {
-					hideLens();
+					lensMotion?.hide();
 					renderer.stop();
 					video.pause();
 				}
@@ -159,7 +75,7 @@
 				disposed = true;
 				inView = false;
 				playbackRequest++;
-				hover.abort();
+				lensMotion?.destroy();
 				observer.disconnect();
 				video.removeEventListener('error', showFallback);
 				document.removeEventListener('visibilitychange', syncPlayback);
@@ -293,7 +209,7 @@
 	.intro-title-contours {
 		z-index: -1;
 		pointer-events: none;
-		color: var(--accent);
+		color: var(--primary);
 		opacity: 0;
 		mask-image:
 			linear-gradient(
@@ -400,14 +316,12 @@
 	/* Motion */
 
 	@media (prefers-reduced-motion: no-preference) {
-		#intro-title-glyphs {
-			transform-box: view-box;
-			transform-origin: center;
-			transform: scale(var(--intro-title-scale, 1));
-		}
-
 		.intro {
 			margin-block-start: -100svh;
+		}
+
+		.intro-title {
+			transform: scale(var(--intro-title-scale, 1));
 		}
 
 		.video-playing .intro-fullscreen {

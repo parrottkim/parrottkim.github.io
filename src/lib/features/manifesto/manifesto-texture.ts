@@ -571,7 +571,7 @@ export function bindManifestoTexture(
 		const palette = getComputedStyle(section);
 		uniforms.uBase.value.set(palette.getPropertyValue('--background').trim());
 		uniforms.uSurface.value.set(palette.getPropertyValue('--surface').trim());
-		uniforms.uAccent.value.set(palette.getPropertyValue('--accent').trim());
+		uniforms.uAccent.value.set(palette.getPropertyValue('--primary').trim());
 		uniforms.uForeground.value.set(palette.getPropertyValue('--foreground').trim());
 	}
 

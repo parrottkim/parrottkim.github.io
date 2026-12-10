@@ -1,8 +1,10 @@
-import type { gsap } from 'gsap';
+import { gsap } from 'gsap';
 
 const TRAIL_ARRIVAL_BEATS = [0, 0.027, 0.12, 0.145, 0.18, 0.294, 0.31, 0.368, 0.423, 0.49, 0.55];
 const TRAIL_ARRIVAL_DEADLINE = 1.52;
-const TRAIL_EXIT_BEATS = [0, 0.019, 0.061, 0.069, 0.109, 0.13, 0.138, 0.176, 0.183, 0.207, 0.23];
+const TRAIL_EXIT_STARTS = [
+	0.22, 0.258, 0.342, 0.358, 0.438, 0.48, 0.496, 0.572, 0.586, 0.634, 0.68
+];
 const TRAIL_HEAD_FADE_IN_DURATION = 0.12;
 
 export const coverTrails = [
@@ -129,8 +131,8 @@ export function addCoverExit(
 	// The bright head travels with the cut, erasing each trail from its origin.
 	shuffleTrailGroups(coverWaves).forEach((group, index) => {
 		const [trail, head] = group.querySelectorAll('path');
-		const start = 0.22 + 2 * TRAIL_EXIT_BEATS[Math.min(index, TRAIL_EXIT_BEATS.length - 1)];
-		const duration = 0.64 + Math.random() * 0.16;
+		const start = TRAIL_EXIT_STARTS[Math.min(index, TRAIL_EXIT_STARTS.length - 1)];
+		const duration = gsap.utils.random(0.64, 0.8);
 
 		timeline
 			.fromTo(
@@ -186,7 +188,7 @@ export function addCoverWavesArrival(timeline: gsap.core.Timeline, { coverWaves 
 		const [trail, head] = group.querySelectorAll('path');
 		const delay = TRAIL_ARRIVAL_BEATS[Math.min(index, TRAIL_ARRIVAL_BEATS.length - 1)];
 
-		const duration = Math.min(0.72 + Math.random() * 0.37, TRAIL_ARRIVAL_DEADLINE - delay);
+		const duration = Math.min(gsap.utils.random(0.72, 1.09), TRAIL_ARRIVAL_DEADLINE - delay);
 
 		timeline
 			.to(trail, { attr: { 'stroke-dashoffset': 0 }, duration, ease: 'none' }, delay)
@@ -233,8 +235,8 @@ export function addCoverTypographyArrival(
 					{ opacity: 1, duration: 0.045, ease: 'none', immediateRender: false },
 					start
 				)
-				.to(glyphs, { opacity: 0.2, duration: 0.055, ease: 'none' }, start + 0.045)
-				.to(glyphs, { opacity: 1, duration: 0.08, ease: 'none' }, start + 0.1);
+				.to(glyphs, { opacity: 0.2, duration: 0.055, ease: 'none' }, '>')
+				.to(glyphs, { opacity: 1, duration: 0.08, ease: 'none' }, '>');
 		});
 	});
 

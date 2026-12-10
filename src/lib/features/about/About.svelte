@@ -2,138 +2,149 @@
 	import { onMount } from 'svelte';
 	import { gsap } from 'gsap';
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
+	import { mountAboutHalftone } from './about-halftone';
+
+	let {
+		imageBase = '/images/about',
+		backgroundSrc
+	}: { imageBase?: string; backgroundSrc?: string } = $props();
 
 	let about: HTMLElement;
-	let layout: HTMLDivElement;
+	let endAnchor: HTMLDivElement;
+	let background: HTMLImageElement;
+	let halftone: HTMLCanvasElement;
 	let lead: HTMLParagraphElement;
 
+	let portrait = $derived(`${imageBase}/subject.webp`);
+
 	onMount(() => {
-		const page = about.closest('main');
-		if (!page) return;
+		const halftoneMotion = mountAboutHalftone(background, halftone);
+		const motion = gsap.matchMedia();
 
 		gsap.registerPlugin(ScrollTrigger);
 
-		const motion = gsap.matchMedia();
 		motion.add('(prefers-reduced-motion: no-preference)', () => {
-			const words = lead.querySelectorAll('span');
-			gsap.fromTo(
-				words,
-				{ '--word-highlight': '0%' },
-				{
-					'--word-highlight': '100%',
-					duration: 1,
-					stagger: 1,
-					ease: 'none',
-					scrollTrigger: {
-						trigger: lead,
-						start: 'top 85%',
-						end: 'clamp(bottom 15%)',
-						scrub: true
-					}
+			const scene = gsap.timeline({
+				defaults: { ease: 'sine.inOut' },
+				scrollTrigger: {
+					trigger: about,
+					start: 'top top',
+					endTrigger: endAnchor,
+					end: 'top top',
+					scrub: true
 				}
-			);
-
-			let shown = false;
-			const reveal = gsap.fromTo(
-				layout,
-				{ opacity: 0, y: 32 },
-				{
-					opacity: 1,
-					y: 0,
-					duration: 0.38,
-					ease: 'power2.out',
-					paused: true,
-					onReverseComplete: () => about.removeAttribute('data-reveal-started')
-				}
-			);
-
-			function setShown(nextShown: boolean) {
-				if (nextShown === shown) return;
-				shown = nextShown;
-				if (nextShown) {
-					about.setAttribute('data-reveal-started', '');
-					reveal.play();
-				} else if (reveal.progress() > 0) {
-					reveal.reverse();
-				} else {
-					reveal.pause();
-					about.removeAttribute('data-reveal-started');
-				}
-			}
-
-			function sync({ start }: ScrollTrigger) {
-				setShown(window.scrollY >= start);
-			}
-
-			const trigger = ScrollTrigger.create({
-				trigger: about,
-				start: 'top 90%',
-				end: 'max',
-				onUpdate: sync,
-				onRefresh: sync
 			});
 
-			function reset() {
-				shown = about.getBoundingClientRect().top < 0;
-				about.toggleAttribute('data-reveal-started', shown);
-				reveal.pause().totalProgress(shown ? 1 : 0, true);
-				sync(trigger);
-			}
+			scene.fromTo(
+				about,
+				{ '--portrait-progress': 0 },
+				{ '--portrait-progress': 1, duration: 38 },
+				10
+			);
 
-			function leave() {
-				setShown(false);
-			}
+			scene.fromTo(
+				about,
+				{ '--silhouette-opacity': 1 },
+				{ '--silhouette-opacity': 0, duration: 9 },
+				48
+			);
 
-			reset();
-			page.addEventListener('hero-reveal-start', reset);
-			page.addEventListener('hero-reveal-leave', leave);
+			scene.fromTo(about, { '--scene-progress': 0 }, { '--scene-progress': 1, duration: 34 }, 51);
 
-			return () => {
-				page.removeEventListener('hero-reveal-start', reset);
-				page.removeEventListener('hero-reveal-leave', leave);
-				about.removeAttribute('data-reveal-started');
-			};
+			const print = { progress: 0 };
+
+			scene.to(
+				print,
+				{
+					progress: 1,
+					duration: 34,
+					ease: 'none',
+					onUpdate: () => halftoneMotion.render(print.progress)
+				},
+				'<'
+			);
+
+			const wordDuration = 5;
+
+			lead.querySelectorAll<HTMLElement>(':scope > span').forEach((word, index) => {
+				const start = 89 + index * wordDuration;
+
+				scene.set(word, { filter: 'url(#about-word-edge)' }, start);
+
+				scene.fromTo(
+					word,
+					{ opacity: 0 },
+					{ opacity: 1, duration: wordDuration, ease: 'none' },
+					start
+				);
+
+				scene.set(word, { filter: 'none' }, start + wordDuration * 0.4);
+			});
+
+			return () => halftoneMotion.render(0);
 		});
 
-		return () => motion.revert();
+		return () => {
+			motion.revert();
+			halftoneMotion.destroy();
+		};
 	});
 </script>
 
 <section id="about" class="about portfolio-section" aria-labelledby="about-title" bind:this={about}>
-	<div class="page-container about-layout" bind:this={layout}>
-		<div class="about-media">
-			<img src="https://picsum.photos/400" alt="" />
-		</div>
+	<div class="about-scroll-end" data-handoff-start aria-hidden="true" bind:this={endAnchor}></div>
 
-		<div class="about-content">
-			<h2 id="about-title" class="about-title text-eyebrow">ABOUT ME</h2>
+	<div class="about-stage">
+		<div class="page-container about-layout">
+			<div class="about-media" aria-hidden="true">
+				<img
+					class="about-background"
+					bind:this={background}
+					src={backgroundSrc ?? `${imageBase}/background.webp`}
+					width="2048"
+					height="1152"
+					alt=""
+				/>
 
-			<p class="about-lead" bind:this={lead}>
-				<span>안녕하세요,</span>
-				<span>김현진입니다.</span><br />
-				<span>저는</span>
-				<span>사용자의</span>
-				<span>입장에서</span>
-				<span>문제를</span>
-				<span>바라보고,</span>
-				<span>누구나</span>
-				<span>직관적이고</span>
-				<span>편리하게</span>
-				<span>사용할</span>
-				<span>수</span>
-				<span>있는</span>
-				<span>서비스를</span>
-				<span>구현합니다.</span>
-			</p>
-			<div class="about-description">
-				<p>
-					좋은 사용자 경험은 완성도 높은 구현과 함께한다고 생각합니다. 읽기 쉬운 코드와 간결한
-					아키텍처를 지향하며, 더 나은 해결책을 고민하고 제안합니다.
-				</p>
+				<canvas class="about-halftone" bind:this={halftone}></canvas>
+			</div>
 
-				<p>
-					서로의 관점을 존중하며, 대화를 통해 더 나은 방향을 함께 찾아가는 과정을 중요하게
-					생각합니다.
+			<div class="about-subject" style:--subject-mask={`url("${portrait}")`} aria-hidden="true">
+				<div class="about-silhouette"></div>
+
+				<img class="about-portrait" src={portrait} width="2048" height="1152" alt="" />
+			</div>
+
+			<h1 id="about-title" class="about-title">ABOUT ME</h1>
+
+			<div class="about-content">
+				<svg class="about-copy-filters" width="0" height="0" aria-hidden="true" focusable="false">
+					<defs>
+						<filter id="about-word-edge" x="-15%" y="-20%" width="130%" height="140%">
+							<feMorphology in="SourceGraphic" operator="dilate" radius="1" result="expanded" />
+
+							<feComposite in="expanded" in2="SourceAlpha" operator="out" />
+						</filter>
+					</defs>
+				</svg>
+
+				<p class="about-lead" bind:this={lead}>
+					<span>안녕하세요,</span>
+					<span>김현진입니다.</span>
+					<br />
+					<span>저는</span>
+					<span>사용자의</span>
+					<span>입장에서</span>
+					<span>문제를</span>
+					<span>바라보고,</span>
+					<span>누구나</span>
+					<span>직관적이고</span>
+					<span>편리하게</span>
+					<span>사용할</span>
+					<span>수</span>
+					<span>있는</span>
+					<span>서비스를</span>
+					<span>구현합니다.</span>
 				</p>
 			</div>
 		</div>
@@ -141,96 +152,249 @@
 </section>
 
 <style>
-	.about {
-		padding-block-end: var(--section-spacing);
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		.about:not([data-reveal-started]) {
-			visibility: hidden;
-		}
-	}
+	/* Layout */
 
 	.about-layout {
+		position: relative;
+		isolation: isolate;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-		gap: 32px;
-		align-items: stretch;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--grid-gap);
+		background: var(--background);
+	}
+
+	.about-media,
+	.about-subject {
+		position: relative;
+		grid-area: 1 / 1;
+		place-self: center;
+		inline-size: min(100%, 2048px);
+		aspect-ratio: 16 / 9;
 	}
 
 	.about-media {
-		width: 100%;
-		aspect-ratio: 1;
-		overflow: hidden;
+		overflow: clip;
 	}
 
-	.about-media img {
+	.about-subject {
+		overflow: visible;
+		pointer-events: none;
+	}
+
+	.about-background,
+	.about-halftone,
+	.about-portrait,
+	.about-silhouette {
+		position: absolute;
+		inset: 0;
+		inline-size: 100%;
+		block-size: 100%;
+	}
+
+	.about-background,
+	.about-portrait {
 		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		object-position: center;
+		object-fit: contain;
 	}
 
-	.about-content {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		padding-block: 2rem;
+	.about-halftone,
+	.about-scroll-end {
+		display: none;
 	}
+
+	.about-silhouette {
+		opacity: 0;
+		background: var(--foreground);
+		-webkit-mask: var(--subject-mask) center / 100% 100% no-repeat;
+		mask: var(--subject-mask) center / 100% 100% no-repeat;
+		mask-mode: alpha;
+	}
+
+	/* Typography */
 
 	.about-title {
 		margin: 0;
-		font-weight: 400;
+		font-weight: 700;
+	}
+
+	.about-content {
+		min-inline-size: 0;
+		color: var(--foreground);
+	}
+
+	.about-copy-filters {
+		position: absolute;
+		pointer-events: none;
 	}
 
 	.about-lead {
-		--word-base: color-mix(in srgb, var(--foreground) 25%, var(--background));
-
-		margin: auto 0 0;
-
+		margin: 0;
 		font-size: var(--font-size-h3);
 		font-weight: 700;
-		line-height: 1.2;
-		letter-spacing: -0.035em;
+		line-height: var(--type-h3-leading);
+		letter-spacing: var(--type-lead-tracking);
+		text-align: start;
+		text-indent: 0;
 		word-break: keep-all;
 	}
 
-	.about-lead span {
+	.about-lead > span {
 		display: inline-block;
-		color: color-mix(in srgb, var(--word-base), var(--foreground) var(--word-highlight, 0%));
 	}
 
-	.about-description {
-		margin-top: 32px;
-		color: color-mix(in srgb, var(--muted) 85%, var(--foreground));
-		font-size: clamp(1rem, 1.2vw, 1.125rem);
-		word-break: keep-all;
-	}
+	/* Motion */
 
-	.about-description p {
-		margin: 0;
-	}
+	@media (prefers-reduced-motion: no-preference) {
+		.about {
+			--about-scroll-distance: 230svh;
 
-	.about-description p + p {
-		margin-top: 1.25rem;
-	}
+			position: relative;
+			min-block-size: calc(100svh + var(--about-scroll-distance) + var(--handoff-distance, 0px));
+		}
 
-	@media (max-width: 768px) {
+		.about-scroll-end {
+			display: block;
+			position: absolute;
+			inset-block-start: var(--about-scroll-distance);
+		}
+
+		.about-stage {
+			--portrait-bias: min(calc(48rem - 100vw), calc(100svh - 100vw));
+			--frame-inset: clamp(0px, var(--portrait-bias), var(--page-gutter));
+
+			position: sticky;
+			inset-block-start: 0;
+			block-size: 100svh;
+			container-type: inline-size;
+			overflow: clip;
+			background: var(--background);
+		}
+
 		.about-layout {
-			grid-template-columns: 1fr;
-			gap: 32px;
+			--scene-width: min(
+				calc(min(100cqw, var(--container-width)) - 2 * var(--page-gutter)),
+				2048px,
+				calc(100svh * 16 / 9)
+			);
+
+			--scene-landscape-height: calc(var(--scene-width) * 9 / 16);
+
+			--scene-height: max(
+				var(--scene-landscape-height),
+				min(
+					calc(100svh - 2 * var(--frame-inset)),
+					calc(var(--scene-landscape-height) + max(0px, var(--portrait-bias)) * 3)
+				)
+			);
+
+			--subject-height: max(
+				80svh,
+				calc(88.13svh - max(0px, var(--portrait-bias))),
+				calc(var(--scene-width) * 0.63)
+			);
+
+			--subject-start-x: 48%;
+			--subject-bottom: 0px;
+			--cutout-anchor-x: 30.5%;
+			--subject-travel: calc(var(--scene-width) * 0.1912);
+
+			--portrait-hidden: calc((1 - 318 / 1152) * (1 - var(--portrait-progress, 0)));
+
+			block-size: 100%;
+			grid-template-rows: minmax(0, 1fr);
+			gap: 0;
 		}
 
-		.about-media {
-			width: clamp(9rem, 40vw, 14rem);
-			max-width: 100%;
+		.about-media,
+		.about-content {
+			inline-size: var(--scene-width);
+			block-size: var(--scene-height);
+			aspect-ratio: auto;
+		}
+
+		.about-background,
+		.about-halftone {
+			object-fit: cover;
+		}
+
+		.about-halftone {
+			display: block;
+			pointer-events: none;
+		}
+
+		/* Subject */
+
+		.about-subject {
+			position: absolute;
+			grid-area: auto;
+			inset-block-end: var(--subject-bottom);
+			left: var(--subject-start-x);
+			block-size: var(--subject-height);
+			inline-size: calc(var(--subject-height) * 16 / 9);
+			overflow: visible;
+
+			translate: calc(
+					-1 * var(--cutout-anchor-x) - var(--subject-travel) * var(--scene-progress, 0)
+				)
+				0;
+		}
+
+		.about-silhouette {
+			opacity: var(--silhouette-opacity, 1);
+		}
+
+		.about-portrait {
+			opacity: min(1, calc(var(--portrait-progress, 0) * 120));
+
+			clip-path: inset(0 0 calc(100% * var(--portrait-hidden)) 0);
+		}
+
+		/* Title */
+
+		.about-title {
+			--reveal-edge: calc(
+				100svh - var(--subject-bottom) - var(--subject-height) * var(--portrait-hidden)
+			);
+
+			--title-cut: clamp(0px, calc(var(--reveal-edge) - 50svh + 0.5lh), 100%);
+
+			grid-area: 1 / 1;
+			place-self: center;
+			z-index: 1;
+			color: white;
+			mix-blend-mode: difference;
+			white-space: nowrap;
+			clip-path: inset(var(--title-cut) 0 0);
+			pointer-events: none;
+		}
+
+		/* Introduction */
+
+		.about-content {
+			grid-area: 1 / 1;
+			z-index: 2;
+			place-self: center;
+			box-sizing: border-box;
+			padding: var(--grid-gap);
+			pointer-events: none;
+		}
+
+		.about-lead {
+			inline-size: 49%;
+			margin-inline-start: auto;
+		}
+
+		.about-lead > span {
+			opacity: 0;
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.about-lead span {
-			--word-highlight: 100% !important;
+	/* Responsive Layout */
+
+	@media (max-width: 48rem) {
+		.about-lead {
+			inline-size: 100%;
+			margin-inline-start: 0;
 		}
 	}
 </style>

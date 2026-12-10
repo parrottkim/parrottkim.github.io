@@ -5,8 +5,11 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { loadStudioEnvironment } from '#lib/features/hero/studio-environment.ts';
 import { createManifestoRenderer } from '#lib/features/manifesto/manifesto-texture.ts';
 
-export const models: Record<string, GLTF> = {};
-export const videos: Record<string, HTMLVideoElement> = {};
+type ModelName = 'iphone' | 'macbook';
+type VideoName = 'intro-background';
+
+export const models: Partial<Record<ModelName, GLTF>> = {};
+export const videos: Partial<Record<VideoName, HTMLVideoElement>> = {};
 
 let manifestoRenderer: ReturnType<typeof createManifestoRenderer> | undefined;
 
@@ -32,7 +35,7 @@ async function loadFont(font: string, text: string): Promise<void> {
 }
 
 async function loadModel(
-	name: string,
+	name: ModelName,
 	path: string,
 	loader: GLTFLoader,
 	report: (fraction: number) => void
@@ -43,7 +46,7 @@ async function loadModel(
 	});
 }
 
-async function loadVideo(name: string, path: string): Promise<void> {
+async function loadVideo(name: VideoName, path: string): Promise<void> {
 	const video = document.createElement('video');
 
 	video.preload = 'auto';

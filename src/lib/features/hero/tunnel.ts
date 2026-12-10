@@ -17,18 +17,12 @@ type Star = {
 	active: boolean;
 };
 
-function random(min: number, max: number) {
-	return min + Math.random() * (max - min);
-}
+const random = THREE.MathUtils.randFloat;
 
-function smoothstep(start: number, end: number, value: number) {
-	const t = THREE.MathUtils.clamp((value - start) / (end - start), 0, 1);
-
-	return t * t * (3 - 2 * t);
-}
+export const tunnelBurst = { start: 0.28, end: 0.96 };
 
 export function getTunnelBurst(exitProgress: number) {
-	return smoothstep(0.28, 0.96, exitProgress);
+	return THREE.MathUtils.smoothstep(exitProgress, tunnelBurst.start, tunnelBurst.end);
 }
 
 function resetStar(star: Star, initial = false) {
@@ -85,7 +79,8 @@ export function createTunnel(aspect: number) {
 			uTransitionOpacity: { value: 1 },
 			uTrailMix: { value: 0 },
 			uBurst: { value: 0 },
-			uCenterScale: { value: 1 }
+			uCenterScale: { value: 1 },
+			uLightMode: { value: 0 }
 		},
 
 		vertexShader: `
@@ -106,11 +101,12 @@ export function createTunnel(aspect: number) {
 		`,
 
 		fragmentShader: `
-			uniform float uOpacity;
-			uniform float uTransitionOpacity;
-			uniform float uTrailMix;
-			uniform float uBurst;
-			uniform float uCenterScale;
+      uniform float uOpacity;
+      uniform float uTransitionOpacity;
+      uniform float uTrailMix;
+      uniform float uBurst;
+      uniform float uCenterScale;
+      uniform float uLightMode;
 
 			varying vec2 vUv;
 			varying vec3 vColor;
@@ -121,9 +117,19 @@ export function createTunnel(aspect: number) {
 				float stretch = max(1.0, vStretch);
 				float headCenter = mix(0.5, 1.0 - 0.5 / stretch, uTrailMix);
 				float pointRadius = length(vec2((vUv.x - headCenter) * stretch, vUv.y - 0.5));
-				float core = 1.0 - smoothstep(0.16, 0.34, pointRadius);
-				float glow = 1.0 - smoothstep(0.20, 0.50, pointRadius);
-				float point = 0.78 * core + 0.22 * glow;
+				float core = 1.0 - smoothstep(
+          mix(0.16, 0.26, uLightMode),
+          mix(0.34, 0.40, uLightMode),
+          pointRadius
+        );
+
+        float glow = 1.0 - smoothstep(0.20, 0.50, pointRadius);
+
+        float point = mix(
+          0.78 * core + 0.22 * glow,
+          max(core, 0.25 * glow),
+          uLightMode
+        );
 
 				// 둥근 머리 뒤로 폭과 밝기가 점차 줄어드는 꼬리.
 				float along = smoothstep(0.0, headCenter, vUv.x);
@@ -213,6 +219,7 @@ export function createTunnel(aspect: number) {
 		backgroundColor.set(readColor('--hero-tunnel-background', '#000000'));
 
 		material.blending = isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
+		material.uniforms.uLightMode.value = isDark ? 0 : 1;
 		material.uniforms.uOpacity.value = Number.isFinite(opacity) ? opacity : 1;
 
 		for (let i = 0; i < stars.length; i++) {
@@ -245,7 +252,7 @@ export function createTunnel(aspect: number) {
 		const maxTrailStretch = THREE.MathUtils.lerp(3.8, 9.5, Math.sqrt(burst));
 		const radiusScale = 1 + 0.48 * burst;
 		const outsideLimit = 1.25 + 0.35 * burst;
-		const exitSweep = isEntering ? smoothstep(0.18, 1, exitProgress) ** 2 : 0;
+		const exitSweep = isEntering ? THREE.MathUtils.smoothstep(exitProgress, 0.18, 1) ** 2 : 0;
 
 		for (let i = 0; i < stars.length; i++) {
 			const star = stars[i];
@@ -305,7 +312,7 @@ export function createTunnel(aspect: number) {
 				continue;
 			}
 
-			const appear = smoothstep(0, STAR_FADE_DURATION, star.age);
+			const appear = THREE.MathUtils.smoothstep(star.age, 0, STAR_FADE_DURATION);
 
 			if (appear <= 0.001) {
 				star.active = true;
@@ -389,10 +396,11 @@ export function createTunnel(aspect: number) {
 			currentMotion = motion;
 		}
 
-		const returnOpacity = motion === 'leaving' ? smoothstep(0.08, 0.75, 1 - zoom) : 1;
+		const returnOpacity =
+			motion === 'leaving' ? THREE.MathUtils.smoothstep(1 - zoom, 0.08, 0.75) : 1;
 		material.uniforms.uTransitionOpacity.value = returnOpacity;
 
-		const firstPass = smoothstep(0.08, 0.46, tunnelProgress);
+		const firstPass = THREE.MathUtils.smoothstep(tunnelProgress, 0.08, 0.46);
 		const burstProgress = getTunnelBurst(exitProgress);
 		const centerGrowth = 0.4 * firstPass + 0.6 * burstProgress;
 		material.uniforms.uCenterScale.value = THREE.MathUtils.lerp(1, 4.5, centerGrowth);
@@ -400,7 +408,7 @@ export function createTunnel(aspect: number) {
 		const burst = motion === 'entering' ? burstProgress : 0;
 		const trailMix =
 			motion === 'entering'
-				? 0.45 * smoothstep(0.14, 0.65, tunnelProgress) + 0.55 * Math.sqrt(burst)
+				? 0.45 * THREE.MathUtils.smoothstep(tunnelProgress, 0.14, 0.65) + 0.55 * Math.sqrt(burst)
 				: 0;
 		material.uniforms.uTrailMix.value = trailMix;
 		material.uniforms.uBurst.value = burst;

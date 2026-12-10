@@ -127,7 +127,7 @@
 		content: '';
 		position: absolute;
 		inset: 26%;
-		background: var(--accent);
+		background: var(--primary);
 		opacity: 0;
 	}
 
@@ -141,7 +141,7 @@
 		}
 
 		.principles-item.is-active .principles-marker {
-			border-color: var(--accent);
+			border-color: var(--primary);
 		}
 
 		.principles-item.is-active .principles-marker::after {
@@ -174,7 +174,7 @@
 	}
 
 	.principles-item.is-active .principles-index {
-		color: var(--accent);
+		color: var(--primary);
 	}
 
 	.principles-details {
@@ -199,7 +199,7 @@
 		content: '';
 		inline-size: clamp(1.5rem, 3vw, 2.5rem);
 		block-size: 1px;
-		background: var(--accent);
+		background: var(--primary);
 	}
 
 	.principles-detail.is-active {
@@ -233,7 +233,7 @@
 	}
 
 	.principles-segment.is-active {
-		background: var(--accent);
+		background: var(--primary);
 	}
 
 	@media (max-width: 768px) {

@@ -14,11 +14,12 @@ export function bindManifesto(
 	const texture = bindManifestoTexture(host, section, takeManifestoRenderer());
 	const visualProgress = { value: 0 };
 	const terrainDuration = 1.25;
+	const fillProgress = gsap.utils.mapRange(0.22, 0.83, 0, 1);
 
 	function renderProgress(value: number) {
 		texture.setRevealProgress(value);
 
-		const contourFill = gsap.utils.clamp(0, 1, (value - 0.22) / 0.61);
+		const contourFill = gsap.utils.clamp(0, 1, fillProgress(value));
 		question.style.setProperty('--contour-fill', `${contourFill * 100}%`);
 	}
 

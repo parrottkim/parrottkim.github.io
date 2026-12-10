@@ -1,0 +1,55 @@
+.case-study {
+	--section-space: clamp(3.5rem, 9vw, 8rem);
+
+	max-inline-size: var(--container-width);
+	margin-inline: auto;
+	padding-inline: var(--page-gutter);
+	padding-block: 0.75rem var(--section-space);
+}
+
+.case-study-return {
+	position: sticky;
+	inset-block-start: 0.5rem;
+	z-index: 1;
+	margin-inline-start: -0.625rem;
+	background: var(--background);
+}
+
+.case-study-return:hover,
+.case-study-return:focus-visible {
+	color: var(--primary);
+}
+
+.case-study-overview {
+	padding-block: clamp(2rem, 6svh, 4rem) clamp(2rem, 5vw, 4rem);
+}
+
+.case-study-overview h1 {
+	font-family: var(--font-display);
+	line-height: var(--type-display-leading);
+	letter-spacing: var(--type-display-tracking);
+}
+
+.case-study-description {
+	max-inline-size: 36ch;
+	margin-block-start: clamp(1rem, 3vw, 2rem);
+	font-size: clamp(1.125rem, 2.4vw, 1.625rem);
+	line-height: var(--type-reading-leading);
+}
+
+.case-study-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem 1.75rem;
+	max-inline-size: 52rem;
+	margin-block-start: clamp(1.25rem, 3vw, 2rem);
+	color: var(--muted);
+	font-size: var(--font-size-label);
+}
+
+.case-study-meta > div {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	align-items: baseline;
+	gap: 0.5rem;
+}

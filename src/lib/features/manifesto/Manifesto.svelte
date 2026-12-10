@@ -156,7 +156,7 @@
 	.manifesto-question-contours {
 		display: block;
 		color: transparent;
-		background-color: color-mix(in srgb, var(--accent) 72%, var(--foreground));
+		background-color: color-mix(in srgb, var(--primary) 72%, var(--foreground));
 		background-clip: text;
 		mask: url('./manifesto-contours.svg') center / cover no-repeat;
 	}

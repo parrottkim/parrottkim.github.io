@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPhoneOutline } from './device-outline';
-import type { PhonePose } from './projects';
+import type { PhonePose } from './works-motion';
 
 type Screen = HTMLCanvasElement | HTMLImageElement;
 
@@ -153,7 +153,7 @@ export function createDeviceRenderer(container: HTMLElement, model: THREE.Object
 		renderer.domElement.style.opacity = showOutline ? '1' : String(solidOpacity);
 
 		// Solid Pass
-		outline.update(0, 1);
+		outline.update(0, 1, camera);
 		phone.visible = showSolid;
 
 		if (showSolid) {
@@ -169,7 +169,7 @@ export function createDeviceRenderer(container: HTMLElement, model: THREE.Object
 		// Outline Pass
 		if (showOutline) {
 			phone.visible = false;
-			outline.update(outlineProgress, solidOpacity);
+			outline.update(outlineProgress, solidOpacity, camera);
 			renderer.render(scene, camera);
 		} else if (!showSolid) {
 			renderer.clear();
@@ -181,7 +181,7 @@ export function createDeviceRenderer(container: HTMLElement, model: THREE.Object
 		const isDark = themeRoot.dataset.theme === 'dark';
 		const theme = getComputedStyle(themeRoot);
 		outline.setColors(
-			theme.getPropertyValue('--accent').trim() || (isDark ? '#eeeeee' : '#202522')
+			theme.getPropertyValue('--primary').trim() || (isDark ? '#eeeeee' : '#202522')
 		);
 		for (const { mesh, dark, light } of bodyParts) mesh.material = isDark ? dark : light;
 		draw();

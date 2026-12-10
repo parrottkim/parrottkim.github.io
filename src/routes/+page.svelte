@@ -1,130 +1,202 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { loadResources, models } from '#lib/resources/index.ts';
-	import type { DataTexture } from 'three';
-	import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+	import { onDestroy, tick, untrack } from 'svelte';
+	import { models } from '#lib/resources/index.ts';
+	import InitialLoader, { type HeroAssets } from '#lib/components/InitialLoader.svelte';
+	import SectionHandoff from '#lib/components/transition/SectionHandoff.svelte';
 	import About from '#lib/features/about/About.svelte';
 	import Hero from '#lib/features/hero/Hero.svelte';
 	import Intro from '#lib/features/intro/Intro.svelte';
 	import Manifesto from '#lib/features/manifesto/Manifesto.svelte';
-	import Principles from '#lib/features/principles/Principles.svelte';
-	import SelectedWorks from '#lib/features/selected-works/SelectedWorks.svelte';
+	import Works from '#lib/features/works/Works.svelte';
+	import { findProject, type Project } from '#lib/data/projects.ts';
+	import CaseStudy from '#lib/features/case-study/CaseStudy.svelte';
+	import {
+		runCaseStudyTransition,
+		type TransitionSurface
+	} from '#lib/navigation/blueprint-transition.ts';
+	import { lockScroll } from '#lib/scroll/scroll.ts';
+	import { page } from '$app/state';
 
-	let hero = $state.raw<{ model: GLTF; environment: DataTexture | null; onReady: () => void }>();
+	let hero = $state.raw<HeroAssets>();
 	let playIntro = $state(false);
 
-	onMount(() => {
-		const loader = document.getElementById('initial-loader');
-		const progress = loader?.querySelector<SVGPolygonElement>('.hexagon-progress');
+	let caseStudy = $derived(findProject(page.state.caseStudy));
+	let visibleCaseStudy = $state.raw<Project>();
+	let closingCaseStudy = false;
+	let transitioning = $state(false);
+	let destroyed = false;
 
-		if (!loader || !progress) return;
+	type TransitionComponent = {
+		getTransitionSurface(): TransitionSurface | undefined;
+	};
 
-		const length = progress.getTotalLength();
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		let disposed = false;
-		let finished = false;
-		let timedOut = false;
+	let works = $state<TransitionComponent>();
+	let detail = $state<TransitionComponent>();
 
-		let revealFrame = 0;
-		let removeTimer: ReturnType<typeof setTimeout>;
+	// page.state is the desired route; visibleCaseStudy is the committed UI.
+	$effect(() => {
+		const next = caseStudy;
+		untrack(() => {
+			closingCaseStudy = false;
+			if (next !== visibleCaseStudy) void syncCaseStudy();
+		});
+	});
 
-		progress.style.setProperty('--hexagon-length', `${length}px`);
+	async function syncCaseStudy() {
+		if (transitioning || destroyed) return;
+		transitioning = true;
 
-		const studioController = new AbortController();
-		const studioTimeout = setTimeout(() => studioController.abort(), 8000);
-		const loading = loadResources(advance, studioController.signal);
+		try {
+			while (!destroyed && caseStudy !== visibleCaseStudy) {
+				const next = caseStudy;
+				const current = visibleCaseStudy;
 
-		const timeout = setTimeout(() => {
-			console.warn('[Loader] 로딩 시간 초과');
-			timedOut = true;
-			finishIfReady();
-		}, 5000);
+				// A detail-to-detail history change keeps the existing dialog.
+				if (next && current) {
+					visibleCaseStudy = next;
+					await tick();
+					continue;
+				}
 
-		function advance(value: number): void {
-			if (finished) return;
+				const project = next ?? current;
+				if (!project) break;
+				const direction = next ? 'forward' : 'back';
+				const from = next ? works : detail;
 
-			progress!.style.strokeDashoffset = `${length * (1 - value)}px`;
-			finishIfReady();
-		}
-
-		function finishIfReady() {
-			if (timedOut && models.macbook && loading.studioEnvironment !== undefined) finish();
-		}
-
-		function finish() {
-			if (finished) return;
-
-			finished = true;
-			clearTimeout(timeout);
-			clearTimeout(studioTimeout);
-
-			progress!.style.strokeDashoffset = '0px';
-			const hexagonReady = Promise.allSettled(
-				progress!.getAnimations().map((animation) => animation.finished)
-			);
-
-			async function reveal() {
-				await hexagonReady;
-				if (disposed) return;
-
-				// Paint the closed hexagon once before starting the fade.
-				revealFrame = requestAnimationFrame(() => {
-					revealFrame = requestAnimationFrame(() => {
-						loader!.classList.add('hidden');
-						playIntro = true;
-						removeTimer = setTimeout(() => loader!.remove(), reducedMotion ? 0 : 500);
-					});
+				await runCaseStudyTransition({
+					direction,
+					projectNumber: project.number,
+					from: from?.getTransitionSurface(),
+					async swap() {
+						if (destroyed) return;
+						visibleCaseStudy = next;
+						await tick();
+						return (next ? detail : works)?.getTransitionSurface();
+					}
 				});
 			}
-
-			if (models.macbook) {
-				hero = {
-					model: models.macbook,
-					environment: loading.studioEnvironment ?? null,
-					onReady: () => void reveal()
-				};
-			} else {
-				void reveal();
-			}
+		} catch (error) {
+			console.error('[Case Study Transition]', error);
+			if (!destroyed) visibleCaseStudy = caseStudy;
+		} finally {
+			transitioning = false;
 		}
+	}
 
-		void loading.done.then(finish, (error) => {
-			console.error('[Loader] 초기화 실패', error);
-			finish();
-		});
-
-		return () => {
-			disposed = true;
-			finished = true;
-			clearTimeout(timeout);
-			clearTimeout(studioTimeout);
-			studioController.abort();
-			loading.studioEnvironment?.dispose();
-			cancelAnimationFrame(revealFrame);
-			clearTimeout(removeTimer);
-		};
+	onDestroy(() => {
+		destroyed = true;
 	});
+
+	function showCaseStudy(dialog: HTMLDialogElement) {
+		const trigger = document.activeElement;
+		const unlockScroll = lockScroll();
+		dialog.showModal();
+
+		return {
+			destroy() {
+				dialog.close();
+				unlockScroll();
+				if (trigger instanceof HTMLElement && trigger.isConnected) {
+					trigger.focus({ preventScroll: true });
+				}
+			}
+		};
+	}
+
+	function closeCaseStudy() {
+		if (transitioning || closingCaseStudy || !caseStudy) return;
+		closingCaseStudy = true;
+		history.back();
+	}
 </script>
 
 <svelte:head>
-	<title>김현진 | Software Engineer</title>
-	<meta name="description" content="소프트웨어 엔지니어 김현진의 포트폴리오" />
+	<title>{caseStudy ? `${caseStudy.title} — Case Study` : '김현진 | Software Engineer'}</title>
+	<meta
+		name="description"
+		content={caseStudy?.details ?? '소프트웨어 엔지니어 김현진의 포트폴리오'}
+	/>
 </svelte:head>
+
+<InitialLoader onLoad={(assets) => (hero = assets)} onReveal={() => (playIntro = true)} />
+
+{#if hero}
+	<div class="construction-notice">
+		<span class="construction-icon" aria-hidden="true"></span>
+		<span>This page is under construction.</span>
+	</div>
+{/if}
 
 <main class:loaded={Boolean(hero)}>
 	{#if hero}
 		<Hero model={hero.model} environment={hero.environment} onReady={hero.onReady} {playIntro} />
 		<Intro />
-		<Principles />
-		<SelectedWorks model={models.iphone} />
+		<SectionHandoff>
+			<About backgroundSrc="/images/about/background-leveled.webp" />
+			<Works bind:this={works} model={models.iphone} {transitioning} />
+		</SectionHandoff>
 		<Manifesto />
-		<About />
 	{/if}
 </main>
 
+{#if visibleCaseStudy}
+	<dialog
+		use:showCaseStudy
+		class="case-study-layer"
+		data-lenis-prevent
+		aria-label={visibleCaseStudy.title}
+		oncancel={(event) => {
+			event.preventDefault();
+			closeCaseStudy();
+		}}
+	>
+		<CaseStudy bind:this={detail} project={visibleCaseStudy} onClose={closeCaseStudy} />
+	</dialog>
+{/if}
+
 <style>
+	/* Construction Notice */
+
+	.construction-notice {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.75rem var(--page-gutter);
+		border-block-end: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--muted);
+		font-family: var(--font-mono);
+		font-size: var(--font-size-caption);
+		letter-spacing: 0;
+	}
+
+	.construction-icon {
+		flex-shrink: 0;
+		inline-size: 1.5em;
+		block-size: 1.5em;
+		background: currentColor;
+		mask: url('/icons/mound-shovel.svg') center / contain no-repeat;
+	}
+
 	main.loaded {
 		padding-block-end: 12svh;
+	}
+
+	.case-study-layer {
+		position: fixed;
+		inset: 0;
+		inline-size: 100%;
+		block-size: 100%;
+		max-inline-size: none;
+		max-block-size: none;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		background: var(--background);
+		color: var(--foreground);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {

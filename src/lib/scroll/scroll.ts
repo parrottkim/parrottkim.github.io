@@ -12,6 +12,7 @@ type ScrollBoundary = { position: number; stop: () => void };
 
 const WHEEL_GESTURE_GAP = 180;
 const inputs = new Set<ScrollInputOptions & { lastWheelTime: number; touchMoved: boolean }>();
+const horizontalInputs = new Set<(delta: number) => boolean>();
 let active: Lenis | null = null;
 let locks = 0;
 let touchWasConsumed = false;
@@ -27,6 +28,19 @@ export function bindScrollInput(options: ScrollInputOptions) {
 		},
 		destroy: () => inputs.delete(input)
 	};
+}
+
+export function bindHorizontalScroll(handle: (delta: number) => boolean) {
+	horizontalInputs.add(handle);
+	return () => horizontalInputs.delete(handle);
+}
+
+function dispatchHorizontalScroll(delta: number) {
+	if (isScrollLocked()) return false;
+	for (const handle of horizontalInputs) {
+		if (handle(delta)) return true;
+	}
+	return false;
 }
 
 function dispatchScroll(delta: number, source: 'wheel' | 'touch' | 'keyboard', repeat = false) {
@@ -80,6 +94,8 @@ function dispatchScroll(delta: number, source: 'wheel' | 'touch' | 'keyboard', r
 }
 
 function handleVirtualScroll({ deltaX, deltaY, event }: VirtualScrollData) {
+	if (event.target instanceof Element && event.target.closest('.case-study-layer')) return false;
+
 	if (event.type === 'touchstart') {
 		touchWasConsumed = false;
 		for (const input of inputs) input.touchMoved = false;
@@ -92,9 +108,16 @@ function handleVirtualScroll({ deltaX, deltaY, event }: VirtualScrollData) {
 	if (event.defaultPrevented || (event as WheelEvent).ctrlKey) return false;
 	const touch = event.type === 'touchmove';
 	if (touch && (event as TouchEvent).touches.length !== 1) return false;
-	if (touch && Math.abs(deltaX) > Math.abs(deltaY)) {
-		touchWasConsumed = true;
-		return false;
+	if (Math.abs(deltaX) > Math.abs(deltaY)) {
+		if (event.cancelable && dispatchHorizontalScroll(deltaX)) {
+			if (touch) touchWasConsumed = true;
+			event.preventDefault();
+			return false;
+		}
+		if (touch) {
+			touchWasConsumed = true;
+			return false;
+		}
 	}
 	if (deltaY === 0) return false;
 	if (touch && !event.cancelable && !isScrollLocked()) {
@@ -116,6 +139,7 @@ function handleVirtualScroll({ deltaX, deltaY, event }: VirtualScrollData) {
 }
 
 function handleScrollKey(event: KeyboardEvent) {
+	if (document.querySelector('.case-study-layer[open]')) return;
 	if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 	const target = event.target;
 	if (
@@ -127,6 +151,10 @@ function handleScrollKey(event: KeyboardEvent) {
 
 	let direction: 1 | -1;
 	switch (event.key) {
+		case 'ArrowRight':
+		case 'ArrowLeft':
+			if (dispatchHorizontalScroll(event.key === 'ArrowRight' ? 48 : -48)) event.preventDefault();
+			return;
 		case 'ArrowDown':
 		case 'PageDown':
 			direction = 1;
