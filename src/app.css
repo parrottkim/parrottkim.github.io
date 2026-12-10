@@ -31,6 +31,9 @@
 
 	/* Layout */
 
+	--notice-height: 0px;
+	--page-height: calc(100svh - var(--notice-height));
+	scroll-padding-block-start: var(--notice-height);
 	--page-gutter: clamp(1.25rem, 4vw, 4rem);
 	--container-width: 100rem;
 	--grid-gap: clamp(0.75rem, 1.5vw, 1.5rem);

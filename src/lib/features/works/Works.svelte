@@ -6,6 +6,7 @@
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
 	import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 	import {
+		triggerAtContentTop,
 		bindScrollInput,
 		isScrollLocked,
 		lockScroll,
@@ -26,6 +27,7 @@
 		createWorksProgress,
 		getFeaturedStack,
 		getProjectIndex,
+		getProjectStop,
 		getProjectPullback,
 		worksTiming,
 		type PhonePose
@@ -42,11 +44,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	let { model, transitioning = false }: { model?: GLTF; transitioning?: boolean } = $props();
 
 	// Layout
 	let track: HTMLDivElement;
+	let stage: HTMLDivElement;
 	let coverAnchor: HTMLDivElement;
 	let entryAnchor: HTMLDivElement;
 	let layout: HTMLDivElement;
@@ -89,9 +93,13 @@
 	let titleReversing = $state(false);
 
 	// Derived State
+	const isMobile = new MediaQuery('(max-width: 48rem)');
+
 	let blueprintArt = $derived(showBlueprintArt || pageTransition !== null);
 	let activeProject = $derived(projects[activeIndex]);
-	let featuredStack = $derived(getFeaturedStack(activeProject.stack));
+	let featuredStack = $derived(
+		getFeaturedStack(activeProject.stack, isMobile.current ? 3 : Infinity)
+	);
 	let metaTagDelay = $derived(0.5 / Math.max(1, featuredStack.length));
 	let displayedPose = $derived(entryPose ?? phonePose);
 
@@ -226,14 +234,15 @@
 					);
 			}
 
-			function playTransition(nextIndex: number, scrollProgress: number) {
-				progressMotion.pause();
+			function playTransition(nextIndex: number) {
+				const stopProgress = getProjectStop(nextIndex);
+				progressMotion.set(stopProgress, 'instant');
 
 				const direction = Math.sign(nextIndex - activeIndex);
 				const tiltDirection = Math.min(activeIndex, nextIndex) % 2 === 0 ? -1 : 1;
 				const startPullback = phonePose.pullback;
-				const endPullback = getProjectPullback(scrollProgress, scrollProgress, nextIndex);
-				const endPose = { ...FRONT_PHONE_POSE, pullback: endPullback };
+				const endPullback = 0;
+				const endPose = FRONT_PHONE_POSE;
 				const frame = { progress: 0, cover: 0 };
 
 				const { duration, titleWipe, turns, leanDegrees, pitchDegrees } = worksTiming.projectChange;
@@ -262,11 +271,11 @@
 						drawDevice();
 					},
 					onComplete: () => {
-						enteredAt = scrollProgress;
+						enteredAt = stopProgress;
 						titleCover = 0;
-						transition = undefined;
-						progressMotion.set(scrollProgress, 'settle');
+
 						unlockScroll();
+						transition = undefined;
 					}
 				});
 
@@ -317,37 +326,40 @@
 				addProjectDetailsArrival(transition, swapTime);
 				addProjectNumberTransition(transition, swapTime);
 
+				// Stop at the destination before locking and playing the transition.
+				const { start, end } = projectTrigger;
+				scrollToImmediately(start + (end - start) * stopProgress);
 				releaseScroll = lockScroll();
 				transition.play();
 			}
 
 			function updateProject(scrollProgress: number, animate: boolean) {
 				if (transition || pageTransition !== null) return;
+				if (animate && ready && isScrollLocked()) return;
 
-				const nextIndex = getProjectIndex(scrollProgress);
+				let progress = gsap.utils.clamp(0, 1, scrollProgress);
+				const tolerance = 1 / Math.max(1, projectTrigger.end - projectTrigger.start);
+				const nextIndex = getProjectIndex(progress, ready ? activeIndex : undefined, tolerance);
 
-				if (
-					nextIndex !== activeIndex &&
-					ready &&
-					animate &&
-					scrollProgress > 0 &&
-					scrollProgress < 1 &&
-					!isScrollLocked()
-				) {
-					playTransition(nextIndex, scrollProgress);
+				if (nextIndex !== activeIndex && ready && animate) {
+					// A fast gesture still stops at the next adjacent project.
+					playTransition(activeIndex + Math.sign(nextIndex - activeIndex));
 					return;
 				}
 
+				const stopProgress = getProjectStop(nextIndex);
+				if (Math.abs(progress - stopProgress) <= tolerance) progress = stopProgress;
+
 				if (!ready || nextIndex !== activeIndex) {
-					enteredAt = scrollProgress;
+					enteredAt = progress;
 				}
 
 				activeIndex = nextIndex;
-				progressMotion.set(scrollProgress, animate ? 'follow' : 'instant');
+				progressMotion.set(progress, animate ? 'follow' : 'instant');
 
 				phonePose = {
 					...FRONT_PHONE_POSE,
-					pullback: getProjectPullback(scrollProgress, enteredAt, activeIndex)
+					pullback: getProjectPullback(progress, enteredAt, activeIndex)
 				};
 
 				drawDevice();
@@ -394,14 +406,20 @@
 				}
 			}
 
+			const handoff = track.closest<HTMLElement>('[data-section-handoff]');
 			coverWavesArrival.eventCallback('onComplete', unlockCoverWhenReady);
 			coverTypographyArrival.eventCallback('onComplete', unlockCoverWhenReady);
 
-			function syncCoverArrival(inCoverRange: boolean) {
+			function syncCoverArrival() {
 				// The scroll-linked exit owns the wave paths until it has rewound to the cover.
 				if (entryTimeline.progress() > 0) return;
 
-				if (inCoverRange || releaseCoverScroll) {
+				if (handoff) {
+					const progress = releaseCoverScroll ? 1 : Number(handoff.dataset.coverProgress ?? 0);
+					coverWavesArrival.progress(progress, true);
+					coverTypographyArrival.progress(progress, true);
+					if (progress < 1) reachedCover = false;
+				} else if (standaloneCoverVisible || releaseCoverScroll) {
 					coverWavesArrival.play();
 					coverTypographyArrival.play();
 				} else {
@@ -411,27 +429,24 @@
 				}
 			}
 
-			const hasHandoff = track.closest('[data-section-handoff]') !== null;
-			const coverTrigger = ScrollTrigger.create({
-				trigger: track,
-				// The title crosses into view halfway through the horizontal handoff.
-				start: hasHandoff
-					? () => window.scrollY + track.getBoundingClientRect().top + coverAnchor.offsetTop / 2
-					: 'top center',
-				endTrigger: coverAnchor,
-				end: 'top top',
-				onUpdate: (self) => {
-					if (
-						!releaseCoverScroll &&
-						entryTimeline.progress() === 0 &&
-						self.scroll() <= self.end - 1
-					) {
-						reachedCover = false;
-					}
-				},
-				onEnter: () => syncCoverArrival(true),
-				onLeaveBack: () => syncCoverArrival(false)
-			});
+			let standaloneCoverVisible = false;
+			function syncStandaloneCover(trigger: ScrollTrigger) {
+				standaloneCoverVisible = trigger.scroll() >= trigger.start;
+				syncCoverArrival();
+			}
+
+			const coverTrigger = handoff
+				? undefined
+				: ScrollTrigger.create({
+						trigger: track,
+						start: 'top center',
+						endTrigger: coverAnchor,
+						end: triggerAtContentTop,
+						onEnter: syncStandaloneCover,
+						onLeaveBack: syncStandaloneCover,
+						onRefresh: syncStandaloneCover
+					});
+			handoff?.addEventListener('handoff-progress', syncCoverArrival);
 
 			// Entry: cover exit, Blueprint drawing, device rotation and solid reveal
 			const entryFrame = { turn: 0, solid: 0 };
@@ -542,11 +557,14 @@
 
 				entryTimeline.progress(progress, true);
 				if (progress === 0) {
-					if (wasExiting) coverTypographyExit.reverse();
+					if (wasExiting) {
+						if (handoff) coverTypographyExit.pause().progress(0);
+						else coverTypographyExit.reverse();
+					}
 					if (!releaseCoverScroll && entryTrigger.scroll() <= entryTrigger.start - 1) {
 						reachedCover = false;
 					}
-					syncCoverArrival(coverTrigger.scroll() >= coverTrigger.start);
+					syncCoverArrival();
 				}
 
 				const entryTime = entryTimeline.time();
@@ -635,9 +653,9 @@
 
 			const entryTrigger = ScrollTrigger.create({
 				trigger: coverAnchor,
-				start: 'top top',
+				start: triggerAtContentTop,
 				endTrigger: entryAnchor,
-				end: 'top top',
+				end: triggerAtContentTop,
 				animation: entryScrub,
 				scrub: 1.35,
 				onUpdate: (self) => {
@@ -660,6 +678,11 @@
 				onScrubComplete: (self) => {
 					if (ready) syncEntryAtScrollPosition(self);
 				},
+				onLeaveBack: (self) => {
+					if (!ready || !handoff) return;
+					self.getTween()?.pause();
+					syncEntryAtScrollPosition(self);
+				},
 				onRefresh: (self) => {
 					if (!ready) return;
 					self.getTween()?.pause();
@@ -669,16 +692,21 @@
 
 			const projectTrigger = ScrollTrigger.create({
 				trigger: entryAnchor,
-				start: 'top top',
-				endTrigger: track,
-				end: 'bottom bottom',
+				start: triggerAtContentTop,
+
+				end: () =>
+					`+=${Math.max(1, track.clientHeight - entryAnchor.offsetTop - stage.clientHeight)}`,
+
 				onUpdate: (self) => {
-					if (showingProjects && entryTrigger.progress === 1 && window.scrollY >= self.start) {
-						updateProject(self.progress, true);
-					}
+					if (!showingProjects) return;
+
+					updateProject(self.progress, entryTrigger.progress === 1);
 				},
+
 				onRefresh: (self) => {
-					if (showingProjects) updateProject(self.progress, false);
+					if (showingProjects) {
+						updateProject(self.progress, false);
+					}
 				}
 			});
 
@@ -770,7 +798,8 @@
 				coverInput.destroy();
 				observer.disconnect();
 				typographyResize.disconnect();
-				coverTrigger.kill();
+				coverTrigger?.kill();
+				handoff?.removeEventListener('handoff-progress', syncCoverArrival);
 				coverWavesArrival.kill();
 				coverTypographyArrival.kill();
 				coverTypographyExit.kill();
@@ -808,7 +837,7 @@
 			bind:this={coverAnchor}
 		></div>
 		<div class="works-entry-anchor" bind:this={entryAnchor} aria-hidden="true"></div>
-		<div class="works-stage">
+		<div class="works-stage" bind:this={stage}>
 			<WorksCover bind:this={worksCover} />
 
 			<div class="works-layout" bind:this={layout}>

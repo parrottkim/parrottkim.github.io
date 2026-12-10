@@ -5,6 +5,7 @@
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
 	import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 	import {
+		triggerAtContentTop,
 		bindScrollInput,
 		isScrollLocked,
 		lockScroll,
@@ -360,7 +361,7 @@
 
 					scrollTrigger: {
 						trigger: section,
-						start: 'top top',
+						start: triggerAtContentTop,
 						end: () => `+=${section.offsetHeight - heroCanvas.offsetHeight}`,
 						scrub: true,
 
@@ -633,12 +634,12 @@
 
 	.hero-layout {
 		position: sticky;
-		top: 0;
+		top: var(--notice-height);
 		z-index: 1;
 
 		display: flex;
 		width: 100%;
-		height: 100svh;
+		height: var(--page-height);
 
 		overflow: hidden;
 		align-items: center;
@@ -767,7 +768,7 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.hero {
-			height: 100svh;
+			height: var(--page-height);
 		}
 
 		.hero-content,

@@ -133,7 +133,7 @@
 		isolation: isolate;
 		display: grid;
 		align-items: center;
-		min-block-size: 100svh;
+		min-block-size: var(--page-height);
 		padding-block: clamp(2rem, 6svh, 5rem);
 	}
 
@@ -145,7 +145,7 @@
 		inset-block-start: 0;
 		inset-inline-start: 50%;
 		inline-size: 100vw;
-		block-size: 100svh;
+		block-size: var(--page-height);
 		transform: translateX(-50%);
 		pointer-events: none;
 		overflow: hidden;
@@ -317,7 +317,7 @@
 
 	@media (prefers-reduced-motion: no-preference) {
 		.intro {
-			margin-block-start: -100svh;
+			margin-block-start: calc(-1 * var(--page-height));
 		}
 
 		.intro-title {

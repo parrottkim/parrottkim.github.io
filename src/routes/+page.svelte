@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { models } from '#lib/resources/index.ts';
+	import ConstructionNotice from '#lib/components/ConstructionNotice.svelte';
 	import InitialLoader, { type HeroAssets } from '#lib/components/InitialLoader.svelte';
 	import SectionHandoff from '#lib/components/transition/SectionHandoff.svelte';
 	import About from '#lib/features/about/About.svelte';
@@ -120,13 +121,6 @@
 
 <InitialLoader onLoad={(assets) => (hero = assets)} onReveal={() => (playIntro = true)} />
 
-{#if hero}
-	<div class="construction-notice">
-		<span class="construction-icon" aria-hidden="true"></span>
-		<span>This page is under construction.</span>
-	</div>
-{/if}
-
 <main class:loaded={Boolean(hero)}>
 	{#if hero}
 		<Hero model={hero.model} environment={hero.environment} onReady={hero.onReady} {playIntro} />
@@ -150,35 +144,12 @@
 			closeCaseStudy();
 		}}
 	>
+		<ConstructionNotice />
 		<CaseStudy bind:this={detail} project={visibleCaseStudy} onClose={closeCaseStudy} />
 	</dialog>
 {/if}
 
 <style>
-	/* Construction Notice */
-
-	.construction-notice {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem var(--page-gutter);
-		border-block-end: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--muted);
-		font-family: var(--font-mono);
-		font-size: var(--font-size-caption);
-		letter-spacing: 0;
-	}
-
-	.construction-icon {
-		flex-shrink: 0;
-		inline-size: 1.5em;
-		block-size: 1.5em;
-		background: currentColor;
-		mask: url('/icons/mound-shovel.svg') center / contain no-repeat;
-	}
-
 	main.loaded {
 		padding-block-end: 12svh;
 	}
@@ -195,6 +166,7 @@
 		border: 0;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		scroll-padding-block-start: var(--notice-height);
 		background: var(--background);
 		color: var(--foreground);
 	}

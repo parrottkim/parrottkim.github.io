@@ -17,13 +17,12 @@ export const worksTiming = {
 		digit: 0.14,
 		digitStagger: 0.045
 	},
-	progress: { follow: 0.25, settle: 0.4 }
+	progress: { follow: 0.25 }
 };
 
 export function createWorksProgress(initial: number, render: (value: number) => void) {
 	const frame = { value: initial };
 	let target = initial;
-	let settling: gsap.core.Tween | undefined;
 	const update = () => render(frame.value);
 	const follow = gsap.quickTo(frame, 'value', {
 		duration: worksTiming.progress.follow,
@@ -31,21 +30,10 @@ export function createWorksProgress(initial: number, render: (value: number) => 
 		onUpdate: update
 	});
 
-	function stopSettling() {
-		settling?.kill();
-		settling = undefined;
-	}
-
-	function pause() {
-		follow.tween.pause();
-		stopSettling();
-		target = frame.value;
-	}
-
 	return {
-		set(value: number, mode: 'instant' | 'follow' | 'settle') {
+		set(value: number, mode: 'instant' | 'follow') {
 			if (mode === 'instant') {
-				pause();
+				follow.tween.pause();
 				frame.value = target = value;
 				update();
 				return;
@@ -53,44 +41,42 @@ export function createWorksProgress(initial: number, render: (value: number) => 
 
 			if (value === target) return;
 			target = value;
-			stopSettling();
-			if (mode === 'follow') {
-				follow(value, frame.value);
-				return;
-			}
-
-			follow.tween.pause();
-			settling = gsap.to(frame, {
-				value,
-				duration: worksTiming.progress.settle,
-				ease: 'sine.inOut',
-				overwrite: false,
-				onUpdate: update
-			});
+			follow(value, frame.value);
 		},
-		pause,
 		destroy() {
-			pause();
 			follow.tween.kill();
 		}
 	};
 }
 
-export function getProjectIndex(progress: number) {
-	const clamped = Math.min(Math.max(progress, 0), 1);
-	return Math.min(Math.floor(clamped * projects.length), projects.length - 1);
+export function getProjectStop(index: number) {
+	return index / Math.max(1, projects.length - 1);
+}
+
+export function getProjectIndex(progress: number, currentIndex?: number, tolerance = 0) {
+	const lastIndex = projects.length - 1;
+	const scaled = gsap.utils.clamp(0, 1, progress) * lastIndex;
+	const epsilon = tolerance * lastIndex;
+	const forward = Math.min(lastIndex, Math.floor(scaled + epsilon));
+	const backward = Math.max(0, Math.ceil(scaled - epsilon));
+
+	if (currentIndex === undefined || forward > currentIndex) return forward;
+	if (backward < currentIndex) return backward;
+	return currentIndex;
 }
 
 export function getProjectProgress(progress: number, enteredAt: number, index: number) {
 	// The first project shares its resting scale with the end of the cover reveal.
 	const distance = index === 0 ? Math.max(0, progress) : Math.abs(progress - enteredAt);
-	return Math.min(1, distance * projects.length);
+	return Math.min(1, distance * Math.max(1, projects.length - 1));
 }
 
 export function getProjectPullback(progress: number, enteredAt: number, index: number) {
 	return -0.085 * getProjectProgress(progress, enteredAt, index);
 }
 
-export function getFeaturedStack(stack: Project['stack']) {
-	return Object.values(stack).flatMap((technologies) => technologies.slice(0, 1));
+export function getFeaturedStack(stack: Project['stack'], limit = Infinity) {
+	return Object.values(stack)
+		.flatMap((technologies) => technologies.slice(0, 1))
+		.slice(0, limit);
 }

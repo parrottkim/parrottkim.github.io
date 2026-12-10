@@ -1,0 +1,231 @@
+/* Layout */
+
+.about-layout {
+	position: relative;
+	isolation: isolate;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--grid-gap);
+	background: var(--background);
+}
+
+.about-media,
+.about-subject {
+	position: relative;
+	grid-area: 1 / 1;
+	place-self: center;
+	inline-size: min(100%, 2048px);
+	aspect-ratio: 16 / 9;
+}
+
+.about-media {
+	overflow: clip;
+}
+
+.about-subject {
+	overflow: visible;
+	pointer-events: none;
+}
+
+.about-background,
+.about-halftone,
+.about-portrait {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.about-background,
+.about-portrait {
+	display: block;
+	object-fit: contain;
+}
+
+.about-halftone,
+.about-scroll-end {
+	display: none;
+}
+
+/* Typography */
+
+.about-title {
+	margin: 0;
+	font-weight: 700;
+}
+
+.about-content {
+	min-inline-size: 0;
+	color: var(--foreground);
+}
+
+.about-lead {
+	margin: 0;
+	font-size: var(--font-size-h3);
+	font-weight: 700;
+	line-height: var(--type-h3-leading);
+	letter-spacing: var(--type-lead-tracking);
+	text-align: start;
+	text-indent: 0;
+	word-break: keep-all;
+}
+
+.about-lead > span {
+	display: inline-block;
+	padding-inline: 0.2em;
+	line-height: 1.15;
+	color: var(--foreground);
+	background: var(--background);
+}
+
+/* Motion */
+
+@media (prefers-reduced-motion: no-preference) {
+	.about {
+		--about-scroll-distance: 230svh;
+		--silhouette-brightness: 0.28;
+
+		position: relative;
+		min-block-size: calc(
+			var(--page-height) + var(--about-scroll-distance) + var(--handoff-distance, 0px)
+		);
+	}
+
+	.about-scroll-end {
+		display: block;
+		position: absolute;
+		inset-block-start: var(--about-scroll-distance);
+	}
+
+	.about-stage {
+		--portrait-bias: min(calc(48rem - 100vw), calc(var(--page-height) - 100vw));
+		--frame-inset: clamp(0px, var(--portrait-bias), var(--page-gutter));
+
+		position: sticky;
+		inset-block-start: var(--notice-height);
+		block-size: var(--page-height);
+		container-type: inline-size;
+		overflow: clip;
+		background: var(--background);
+	}
+
+	.about-layout {
+		--scene-width: min(
+			calc(min(100cqw, var(--container-width)) - 2 * var(--page-gutter)),
+			2048px,
+			calc(var(--page-height) * 16 / 9)
+		);
+
+		--scene-landscape-height: calc(var(--scene-width) * 9 / 16);
+
+		--scene-height: max(
+			var(--scene-landscape-height),
+			min(
+				calc(var(--page-height) - 2 * var(--frame-inset)),
+				calc(var(--scene-landscape-height) + max(0px, var(--portrait-bias)) * 3)
+			)
+		);
+
+		--subject-height: max(
+			80svh,
+			calc(88.13svh - max(0px, var(--portrait-bias))),
+			calc(var(--scene-width) * 0.63)
+		);
+
+		--subject-start-x: 50%;
+		--subject-bottom: 0px;
+		--cutout-anchor-x: 30.5%;
+		--subject-travel: calc(var(--scene-width) * 0.1912);
+
+		block-size: 100%;
+		grid-template-rows: minmax(0, 1fr);
+		gap: 0;
+	}
+
+	/* Media */
+
+	.about-media,
+	.about-content {
+		inline-size: var(--scene-width);
+		block-size: var(--scene-height);
+		aspect-ratio: auto;
+	}
+
+	.about-background {
+		object-fit: cover;
+	}
+
+	.about-halftone {
+		display: block;
+		object-fit: fill;
+		pointer-events: none;
+	}
+
+	/* Subject */
+
+	.about-subject {
+		position: absolute;
+		grid-area: auto;
+		inset-block-end: var(--subject-bottom);
+		left: var(--subject-start-x);
+		block-size: var(--subject-height);
+		inline-size: calc(var(--subject-height) * 16 / 9);
+		overflow: visible;
+
+		translate: calc(-1 * var(--cutout-anchor-x) - var(--subject-travel) * var(--scene-progress, 0))
+			0;
+	}
+
+	.about-portrait {
+		--portrait-detail: var(--scene-progress, 0);
+
+		filter: contrast(var(--portrait-detail))
+			brightness(calc(1 + (var(--silhouette-brightness) - 1) * (1 - var(--portrait-detail))));
+	}
+
+	:root[data-theme='dark'] .about-portrait {
+		filter: invert(1) brightness(var(--portrait-detail)) invert(1)
+			saturate(calc(var(--portrait-detail) * var(--portrait-detail)));
+	}
+
+	/* Title */
+
+	.about-title {
+		grid-area: 1 / 1;
+		place-self: center;
+		z-index: 1;
+		color: white;
+		mix-blend-mode: difference;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	/* Introduction */
+
+	.about-content {
+		grid-area: 1 / 1;
+		z-index: 2;
+		place-self: center;
+		box-sizing: border-box;
+		padding: var(--grid-gap);
+		pointer-events: none;
+	}
+
+	.about-lead {
+		inline-size: 49%;
+		margin-inline-start: auto;
+	}
+
+	.about-lead > span {
+		opacity: 0;
+	}
+}
+
+/* Responsive Layout */
+
+@media (max-width: 48rem) {
+	.about-lead {
+		inline-size: 100%;
+		margin-inline-start: 0;
+	}
+}

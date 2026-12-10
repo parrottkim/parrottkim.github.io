@@ -2,56 +2,57 @@
 	import type { Snippet } from 'svelte';
 	import { gsap } from 'gsap';
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
-	import { bindHorizontalScroll, scrollToImmediately } from '#lib/scroll/scroll.ts';
+	import { triggerAtContentTop } from '#lib/scroll/scroll.ts';
+	import { createHandoffPrint, handoffPrintEnd } from './handoff-print';
 
 	let { children }: { children: Snippet } = $props();
 
 	function bindSectionHandoff(root: HTMLElement) {
 		const start = root.querySelector<HTMLElement>('[data-handoff-start]');
 		const end = root.querySelector<HTMLElement>('[data-handoff-end]');
-		const incoming = root.querySelector<HTMLElement>('.works-stage');
+		const stage = root.querySelector<HTMLElement>('.about-stage');
+		const background = root.querySelector<HTMLImageElement>('.about-background');
+		const portrait = root.querySelector<HTMLImageElement>('.about-portrait');
 
-		if (!start || !end || !incoming) return;
+		if (!start || !end || !stage || !portrait || !background) return;
 
 		gsap.registerPlugin(ScrollTrigger);
-
 		const motion = gsap.matchMedia();
 
 		motion.add('(prefers-reduced-motion: no-preference)', () => {
-			gsap.fromTo(
-				incoming,
-				{
-					'--works-entry-x': '100%',
-					visibility: 'hidden'
-				},
-				{
-					'--works-entry-x': '0%',
-					visibility: 'visible',
-					ease: 'none',
-					scrollTrigger: {
-						trigger: start,
-						start: 'top top',
-						endTrigger: end,
-						end: 'top top',
-						scrub: true
-					}
-				}
-			);
+			const canvas = document.createElement('canvas');
+			canvas.className = 'handoff-print';
+			canvas.setAttribute('aria-hidden', 'true');
+			stage.append(canvas);
+			const print = createHandoffPrint(stage, background, portrait, canvas);
 
-			return bindHorizontalScroll((delta) => {
-				const from = start.getBoundingClientRect().top;
-				const to = end.getBoundingClientRect().top;
+			function sync({ progress }: ScrollTrigger) {
+				const printing = progress > 0 && progress < handoffPrintEnd;
+				root.dataset.phase =
+					progress < handoffPrintEnd ? 'about' : progress < 1 ? 'cover' : 'works';
+				canvas.hidden = !printing;
+				print.render(printing ? progress : 0);
 
-				if (from > 1 || to < -1) return false;
+				const coverProgress = Math.max(0, (progress - handoffPrintEnd) / (1 - handoffPrintEnd));
+				root.dataset.coverProgress = String(coverProgress);
+				root.dispatchEvent(new Event('handoff-progress'));
+			}
 
-				const advance = gsap.utils.clamp(from, to, delta);
-
-				if (Math.abs(advance) < 1) return false;
-
-				scrollToImmediately(window.scrollY + advance);
-
-				return true;
+			const trigger = ScrollTrigger.create({
+				trigger: start,
+				start: triggerAtContentTop,
+				endTrigger: end,
+				end: triggerAtContentTop,
+				onUpdate: sync,
+				onRefresh: sync
 			});
+			sync(trigger);
+			return () => {
+				print.destroy();
+				canvas.remove();
+				delete root.dataset.phase;
+				delete root.dataset.coverProgress;
+			};
 		});
 
 		return {
@@ -73,16 +74,27 @@
 		}
 
 		.section-handoff > :global(.works) {
-			margin-block-start: calc(-100svh - var(--handoff-distance));
+			margin-block-start: calc(-1 * var(--page-height) - var(--handoff-distance));
 		}
 
-		.section-handoff :global(.works-stage) {
-			--works-entry-x: 100%;
-
+		.section-handoff:global([data-phase='about']) :global(.works-stage) {
+			opacity: 0;
 			visibility: hidden;
-			overflow: clip;
-			translate: var(--works-entry-x) 0;
+		}
+
+		.section-handoff:global([data-phase='cover']) :global(.works-layout) {
+			visibility: hidden;
+		}
+
+		.section-handoff:global([data-phase='cover']) :global(.works-stage),
+		.section-handoff:global([data-phase='works']) :global(.works-stage) {
 			background: var(--background);
+		}
+
+		.section-handoff :global(.handoff-print) {
+			position: absolute;
+			z-index: 3;
+			pointer-events: none;
 		}
 	}
 </style>

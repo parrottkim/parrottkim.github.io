@@ -9,7 +9,7 @@
 
 .case-study-return {
 	position: sticky;
-	inset-block-start: 0.5rem;
+	inset-block-start: calc(var(--notice-height) + 0.5rem);
 	z-index: 1;
 	margin-inline-start: -0.625rem;
 	background: var(--background);

@@ -185,6 +185,38 @@ function handleScrollKey(event: KeyboardEvent) {
 	}
 }
 
+let noticeHeight = 0;
+
+export function contentTop() {
+	return noticeHeight;
+}
+
+export function triggerAtContentTop() {
+	return `top ${noticeHeight}px`;
+}
+
+export function observeNoticeHeight(node: HTMLElement) {
+	const root = document.documentElement;
+	let frame = 0;
+	function measure() {
+		const height = node.getBoundingClientRect().height;
+		if (height === noticeHeight) return;
+		noticeHeight = height;
+		root.style.setProperty('--notice-height', `${height}px`);
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(() => ScrollTrigger.refresh());
+	}
+	const resize = new ResizeObserver(measure);
+	resize.observe(node);
+	measure();
+	return () => {
+		resize.disconnect();
+		cancelAnimationFrame(frame);
+		noticeHeight = 0;
+		root.style.removeProperty('--notice-height');
+	};
+}
+
 export function initializeScroll() {
 	gsap.registerPlugin(ScrollTrigger);
 	ScrollTrigger.config({ ignoreMobileResize: true });
