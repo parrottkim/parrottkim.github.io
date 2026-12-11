@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import './about.css';
-	import { onMount } from 'svelte';
 	import { gsap } from 'gsap';
 	import { triggerAtContentTop } from '#lib/scroll/scroll.ts';
 	import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -15,12 +15,18 @@
 	let endAnchor: HTMLDivElement;
 	let background: HTMLImageElement;
 	let halftone: HTMLCanvasElement;
-	let lead: HTMLParagraphElement;
+	let lead = $state<HTMLParagraphElement>();
+	const locale = getLocale();
+	const wordSeparator = ' ';
+	const greeting = $derived(copy[$locale].aboutGreeting.split(' '));
+	const introduction = $derived(copy[$locale].aboutBody.split(' '));
 	let title: HTMLHeadingElement;
 
 	let portrait = $derived(`${imageBase}/subject.webp`);
 
-	onMount(() => {
+	$effect(() => {
+		const spans = lead?.querySelectorAll(':scope > span');
+		if (!spans || spans.length !== greeting.length + introduction.length) return;
 		const halftoneMotion = mountAboutHalftone(background, halftone);
 		const motion = gsap.matchMedia();
 
@@ -83,7 +89,7 @@
 			);
 
 			scene.fromTo(
-				lead.querySelectorAll(':scope > span'),
+				spans,
 				{ opacity: 0 },
 				{ opacity: 1, duration: 7, stagger: { amount: 68 }, ease: 'sine.out' },
 				89
@@ -125,22 +131,9 @@
 
 			<div class="about-content">
 				<p class="about-lead" bind:this={lead}>
-					<span>안녕하세요,</span>
-					<span>김현진입니다.</span>
+					{#each greeting as word, index (index)}<span>{word}</span>{wordSeparator}{/each}
 					<br />
-					<span>저는</span>
-					<span>사용자의</span>
-					<span>입장에서</span>
-					<span>문제를</span>
-					<span>바라보고,</span>
-					<span>누구나</span>
-					<span>직관적이고</span>
-					<span>편리하게</span>
-					<span>사용할</span>
-					<span>수</span>
-					<span>있는</span>
-					<span>서비스를</span>
-					<span>구현합니다.</span>
+					{#each introduction as word, index (index)}<span>{word}</span>{wordSeparator}{/each}
 				</p>
 			</div>
 		</div>

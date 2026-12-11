@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import { gsap } from 'gsap';
 	import { videos } from '#lib/resources/index.ts';
 	import { bindIntroLens } from './intro-lens';
 	import { createIntroVideoRenderer } from './video-contours';
 
-	const titleLines = ['좋은 경험을 만드는,', '이유를 담은 디자인.'];
+	const locale = getLocale();
+	const titleLines = $derived(copy[$locale].intro);
 	let videoPlaying = $state(false);
 
 	function attachVideo(layer: HTMLElement) {

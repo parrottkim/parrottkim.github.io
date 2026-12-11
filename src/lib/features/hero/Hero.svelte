@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import { onMount } from 'svelte';
 	import { MathUtils, type DataTexture } from 'three';
 	import { gsap } from 'gsap';
@@ -591,6 +592,8 @@
 			page.style.removeProperty('--intro-title-scale');
 		};
 	});
+	const locale = getLocale();
+	const text = $derived(copy[$locale]);
 </script>
 
 <section id="hero" class="hero" aria-labelledby="hero-title" bind:this={section}>
@@ -600,8 +603,8 @@
 
 			<div class="hero-content">
 				<h1 id="hero-title">
-					모든 아이디어의 시작부터<br />
-					사용자에게 닿는 순간까지
+					{text.hero[0]}<br />
+					{text.hero[1]}
 				</h1>
 			</div>
 

@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import { observeNoticeHeight } from '#lib/scroll/scroll.ts';
 
 	let { siteWide = false } = $props();
+	const locale = getLocale();
+	const text = $derived(copy[$locale]);
 </script>
 
 <div class="construction-notice" {@attach siteWide ? observeNoticeHeight : undefined}>
@@ -18,7 +21,7 @@
 		</svg>
 	</span>
 
-	<span>This page is under construction.</span>
+	<span>{text.constructionNotice}</span>
 </div>
 
 <style>

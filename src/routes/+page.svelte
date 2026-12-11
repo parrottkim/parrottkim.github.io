@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { models } from '#lib/resources/index.ts';
 	import ConstructionNotice from '#lib/components/ConstructionNotice.svelte';
@@ -10,7 +11,7 @@
 	import Intro from '#lib/features/intro/Intro.svelte';
 	import Manifesto from '#lib/features/manifesto/Manifesto.svelte';
 	import Works from '#lib/features/works/Works.svelte';
-	import { findProject, type Project } from '#lib/data/projects.ts';
+	import { findProject, getProjectCopy, type Project } from '#lib/data/projects.ts';
 	import CaseStudy from '#lib/features/case-study/CaseStudy.svelte';
 	import {
 		runCaseStudyTransition,
@@ -112,14 +113,17 @@
 		closingCaseStudy = true;
 		history.back();
 	}
+	const locale = getLocale();
+	const text = $derived(copy[$locale]);
+	const caseStudyCopy = $derived(caseStudy && getProjectCopy(caseStudy, $locale));
+	const visibleCaseStudyCopy = $derived(
+		visibleCaseStudy && getProjectCopy(visibleCaseStudy, $locale)
+	);
 </script>
 
 <svelte:head>
-	<title>{caseStudy ? `${caseStudy.title} — Case Study` : '김현진 | Software Engineer'}</title>
-	<meta
-		name="description"
-		content={caseStudy?.details ?? '소프트웨어 엔지니어 김현진의 포트폴리오'}
-	/>
+	<title>{caseStudyCopy ? `${caseStudyCopy.title} — ${text.caseStudy}` : text.siteTitle}</title>
+	<meta name="description" content={caseStudyCopy?.details ?? text.siteDescription} />
 </svelte:head>
 
 <InitialLoader onLoad={(assets) => (hero = assets)} onReveal={() => (playIntro = true)} />
@@ -143,7 +147,7 @@
 		use:showCaseStudy
 		class="case-study-layer"
 		data-lenis-prevent
-		aria-label={visibleCaseStudy.title}
+		aria-label={visibleCaseStudyCopy?.title}
 		oncancel={(event) => {
 			event.preventDefault();
 			closeCaseStudy();

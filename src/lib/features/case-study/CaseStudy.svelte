@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getLocale } from '#lib/locale.ts';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import BlueprintBlock from '#lib/components/blueprint/BlueprintBlock.svelte';
@@ -9,7 +10,7 @@
 		type TransitionBlock,
 		type TransitionSurface
 	} from '#lib/navigation/blueprint-transition.ts';
-	import { projectTotal, type Project } from '#lib/data/projects.ts';
+	import { getProjectCopy, projectTotal, type Project } from '#lib/data/projects.ts';
 
 	let {
 		project,
@@ -42,6 +43,8 @@
 			pageSurface = undefined;
 		};
 	});
+	const locale = getLocale();
+	const projectCopy = $derived(getProjectCopy(project, $locale));
 </script>
 
 <article class="case-study" bind:this={article}>
@@ -72,7 +75,7 @@
 	</BlueprintBlock>
 
 	<header class="case-study-overview">
-		<h3>{project.title}</h3>
+		<h3>{projectCopy.title}</h3>
 	</header>
 
 	<BlockTransition bind:this={pageBlock} />

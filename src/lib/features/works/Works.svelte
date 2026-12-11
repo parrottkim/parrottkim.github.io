@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copy, getLocale } from '#lib/locale.ts';
 	import './works.css';
 	import { onMount } from 'svelte';
 	import { MathUtils } from 'three';
@@ -39,7 +40,7 @@
 		type TransitionBlock,
 		type TransitionSurface
 	} from '#lib/navigation/blueprint-transition.ts';
-	import { projects, projectTotal } from '#lib/data/projects.ts';
+	import { getProjectCopy, projects, projectTotal } from '#lib/data/projects.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -828,6 +829,10 @@
 
 		return () => motion.revert();
 	});
+	const locale = getLocale();
+	const text = $derived(copy[$locale]);
+	const projectTitle = (project: (typeof projects)[number]) =>
+		getProjectCopy(project, $locale).title;
 </script>
 
 <section id="works" class="works portfolio-section" aria-labelledby="works-title">
@@ -868,7 +873,7 @@
 						class="works-progress"
 						style:--progress={workProgress}
 						role="progressbar"
-						aria-label="프로젝트 탐색 진행률"
+						aria-label={text.projectProgress}
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-valuenow={Math.round(workProgress * 100)}
@@ -886,7 +891,7 @@
 								class:clip-from-right={titleUncovering !== titleReversing}
 								style:--title-cover={titleCover}
 							>
-								{activeProject.title}
+								{projectTitle(activeProject)}
 							</h2>
 						</BlueprintBlock>
 
@@ -923,7 +928,7 @@
 								onclick={(event) => openCaseStudy(event, activeProject.slug)}
 								data-sveltekit-preload-data="hover"
 							>
-								케이스 스터디 보기 <span aria-hidden="true">↗</span>
+								{text.viewCaseStudy} <span aria-hidden="true">↗</span>
 							</a>
 						</BlueprintBlock>
 					</div>
@@ -936,7 +941,9 @@
 						style:--phone-scale={1 / (1 + displayedPose.pullback)}
 						style:--phone-pitch="{-displayedPose.pitch}rad"
 						role="img"
-						aria-label={entryPose ? '아이폰 목업' : `${activeProject.title} 모바일 화면`}
+						aria-label={entryPose
+							? text.deviceMockup
+							: text.projectScreen(projectTitle(activeProject))}
 					>
 						<div class="works-device-glow" aria-hidden="true"></div>
 						<div class="works-device-shadow" aria-hidden="true"></div>
@@ -964,7 +971,7 @@
 				<footer class="works-footer page-container text-eyebrow">
 					<BlueprintBlock variant="outline" showArt={blueprintArt}>
 						<span class="works-footer-index">
-							{activeProject.title}
+							{projectTitle(activeProject)}
 						</span>
 					</BlueprintBlock>
 
@@ -992,10 +999,10 @@
 		<div class="works-list page-container">
 			{#each projects as project (project.screen)}
 				<article class="works-project-summary">
-					<h3 class="works-title">{project.title}</h3>
+					<h3 class="works-title">{projectTitle(project)}</h3>
 					<img
 						src={project.screen}
-						alt="{project.title} 모바일 화면"
+						alt={text.projectScreen(projectTitle(project))}
 						loading="lazy"
 						width="780"
 						height="1688"
@@ -1006,7 +1013,7 @@
 						onclick={(event) => openCaseStudy(event, project.slug)}
 						data-sveltekit-preload-data="hover"
 					>
-						케이스 스터디 보기 <span aria-hidden="true">↗</span>
+						{text.viewCaseStudy} <span aria-hidden="true">↗</span>
 					</a>
 				</article>
 			{/each}
