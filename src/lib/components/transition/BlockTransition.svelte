@@ -104,24 +104,33 @@
 	.block-transition {
 		position: fixed;
 		z-index: 100;
-		inset: 0;
+		inset-block: var(--notice-height) 0;
+		inset-inline: 0;
 		display: grid;
 		place-items: center;
 		visibility: hidden;
-		background: var(--primary);
-		color: var(--primary-foreground);
+		background: var(--transition-background);
+		color: var(--foreground);
 	}
 
 	.block-transition-message {
 		display: grid;
-		justify-items: center;
-		gap: 0.75rem;
-		text-align: center;
+		inline-size: 100%;
+		max-inline-size: var(--container-width);
+		padding-inline: var(--page-gutter);
+		gap: var(--grid-gap);
+		text-align: start;
+	}
+
+	.block-transition-message > .text-eyebrow {
+		padding-block-end: var(--grid-gap);
+		border-block-end: 1px solid var(--primary);
+		color: var(--primary);
 	}
 
 	.block-transition-title {
 		font-family: var(--font-display);
-		font-size: clamp(1.5rem, 4vw, 3rem);
+		font-size: var(--font-size-h1);
 		font-weight: 700;
 		line-height: var(--type-display-leading);
 		letter-spacing: var(--type-display-tracking);

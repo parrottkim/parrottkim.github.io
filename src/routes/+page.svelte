@@ -4,6 +4,7 @@
 	import ConstructionNotice from '#lib/components/ConstructionNotice.svelte';
 	import InitialLoader, { type HeroAssets } from '#lib/components/InitialLoader.svelte';
 	import SectionHandoff from '#lib/components/transition/SectionHandoff.svelte';
+	import BlockTransition from '#lib/components/transition/BlockTransition.svelte';
 	import About from '#lib/features/about/About.svelte';
 	import Hero from '#lib/features/hero/Hero.svelte';
 	import Intro from '#lib/features/intro/Intro.svelte';
@@ -13,6 +14,7 @@
 	import CaseStudy from '#lib/features/case-study/CaseStudy.svelte';
 	import {
 		runCaseStudyTransition,
+		type TransitionBlock,
 		type TransitionSurface
 	} from '#lib/navigation/blueprint-transition.ts';
 	import { lockScroll } from '#lib/scroll/scroll.ts';
@@ -32,6 +34,7 @@
 	};
 
 	let works = $state<TransitionComponent>();
+	let worksBlock = $state<TransitionBlock>();
 	let detail = $state<TransitionComponent>();
 
 	// page.state is the desired route; visibleCaseStudy is the committed UI.
@@ -121,13 +124,15 @@
 
 <InitialLoader onLoad={(assets) => (hero = assets)} onReveal={() => (playIntro = true)} />
 
+<BlockTransition bind:this={worksBlock} />
+
 <main class:loaded={Boolean(hero)}>
-	{#if hero}
+	{#if hero && worksBlock}
 		<Hero model={hero.model} environment={hero.environment} onReady={hero.onReady} {playIntro} />
 		<Intro />
 		<SectionHandoff>
 			<About backgroundSrc="/images/about/background-leveled.webp" />
-			<Works bind:this={works} model={models.iphone} {transitioning} />
+			<Works bind:this={works} model={models.iphone} {transitioning} pageBlock={worksBlock} />
 		</SectionHandoff>
 		<Manifesto />
 	{/if}

@@ -30,7 +30,7 @@
 		display: flex;
 		justify-content: center;
 		align-items: center;
-		gap: 0.75rem;
+		gap: 0.5rem;
 		padding: 0.75rem var(--page-gutter);
 		border-block-end: 1px solid currentColor;
 		background: #f9d923;

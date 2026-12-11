@@ -33,7 +33,6 @@
 		type PhonePose
 	} from './works-motion';
 	import BlueprintBlock from '#lib/components/blueprint/BlueprintBlock.svelte';
-	import BlockTransition from '#lib/components/transition/BlockTransition.svelte';
 	import {
 		createBlueprintSurface,
 		type BlueprintFrame,
@@ -46,7 +45,11 @@
 	import { page } from '$app/state';
 	import { MediaQuery } from 'svelte/reactivity';
 
-	let { model, transitioning = false }: { model?: GLTF; transitioning?: boolean } = $props();
+	let {
+		model,
+		transitioning = false,
+		pageBlock
+	}: { model?: GLTF; transitioning?: boolean; pageBlock: TransitionBlock } = $props();
 
 	// Layout
 	let track: HTMLDivElement;
@@ -54,7 +57,6 @@
 	let coverAnchor: HTMLDivElement;
 	let entryAnchor: HTMLDivElement;
 	let layout: HTMLDivElement;
-	let pageBlock: TransitionBlock;
 	let pageSurface: TransitionSurface | undefined;
 
 	export function getTransitionSurface() {
@@ -1010,6 +1012,4 @@
 			{/each}
 		</div>
 	</div>
-
-	<BlockTransition bind:this={pageBlock} />
 </section>
