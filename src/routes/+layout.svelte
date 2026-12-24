@@ -1,62 +1,110 @@
 <script lang="ts">
-	import { copy, resolveLocale, setLocale, type Locale } from '#lib/locale.ts';
-	import { getProjectCopy } from '#lib/data/projects.ts';
-	import { page } from '$app/state';
-	import { onMount } from 'svelte';
-	import { writable } from 'svelte/store';
-	import { initializeScroll } from '#lib/scroll/scroll.ts';
-	import '../app.css';
-	import ConstructionNotice from '#lib/components/ConstructionNotice.svelte';
-	import GooeyCursor from '#lib/components/pointer/GooeyCursor.svelte';
+  import "./app.css";
+  import { theme } from "#lib/theme.ts";
+  import { onMount, tick } from "svelte";
+  import InitialLoader from "#lib/bootstrap/InitialLoader.svelte";
+  import { createPreload, setPreload } from "#lib/bootstrap/preload.ts";
+  import { initializeLiquidGL } from "#lib/effects/liquid-gl/index.ts";
+  import {
+    LiquidTransition,
+  } from "#lib/effects/liquid-transition/index.ts";
+  import type { Snippet } from "svelte";
+  import Background from "#lib/components/layout/Background.svelte";
+  import ConstructionNotice from "#lib/components/layout/ConstructionNotice.svelte";
+  import Navigation from "#lib/components/layout/Navigation.svelte";
+  import Header from "#lib/components/layout/Header.svelte";
 
-	let { children } = $props();
+  const preload = createPreload();
+  setPreload(preload);
 
-	const locale = writable<Locale>('ko');
-	setLocale(locale);
+  let loading = $state(true);
+  let progress = $state(0);
 
-	const siteOrigin = 'https://parrottkim.github.io';
-	const socialImage = new URL('/images/social/portfolio.png', siteOrigin).href;
-	const socialUrl = $derived(new URL(page.url.pathname, siteOrigin).href);
-	const socialText = $derived(copy[$locale]);
-	const socialProject = $derived(page.data.project && getProjectCopy(page.data.project, $locale));
+  onMount(() => {
+    let disposed = false;
+    let frame = 0;
+    let destroyGlass: (() => void) | undefined;
 
-	onMount(() => {
-		const stopScroll = initializeScroll();
-		function syncLanguage() {
-			const next = resolveLocale(
-				navigator.languages.length ? navigator.languages : [navigator.language]
-			);
-			document.documentElement.lang = next;
-			locale.set(next);
-		}
+    async function start() {
+      await tick();
+      if (disposed) return;
+      const pageAssets = preload.register();
+      const images = Array.from(document.images).filter(
+        (image) => image.loading !== "lazy" && image.src,
+      );
+      void Promise.allSettled([
+        document.fonts.ready,
+        ...images.map((image) => image.decode()),
+      ]).then(() => pageAssets());
+      await preload.wait((fraction) => {
+        progress = Math.round(fraction * 90);
+      });
+      if (disposed) return;
+      destroyGlass = initializeLiquidGL(() => {
+        progress = 100;
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            preload.reveal();
+            loading = false;
+          });
+        });
+      });
+    }
 
-		syncLanguage();
-		window.addEventListener('languagechange', syncLanguage);
-		return () => {
-			window.removeEventListener('languagechange', syncLanguage);
-			stopScroll();
-		};
-	});
+    void start();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      destroyGlass?.();
+    };
+  });
+  let { children }: { children: Snippet } = $props();
 </script>
 
 <svelte:head>
-	<meta
-		property="og:title"
-		content={socialProject
-			? `${socialProject.title} — ${socialText.caseStudy}`
-			: socialText.siteTitle}
-	/>
-	<meta property="og:description" content={socialProject?.details ?? socialText.siteDescription} />
-	<meta property="og:type" content="website" />
-	<meta property="og:url" content={socialUrl} />
-	<meta property="og:locale" content={$locale === 'en' ? 'en_US' : 'ko_KR'} />
-	<meta property="og:image" content={socialImage} />
-	<meta property="og:image:type" content="image/png" />
-	<meta property="og:image:width" content="1200" />
-	<meta property="og:image:height" content="630" />
-	<meta property="og:image:alt" content="Hyunjin Kim Portfolio — a parrot inside a hexagon." />
+  <title>HYUNJIN KIM: SOFTWARE DEVELOPER</title><meta
+    name="description"
+    content="Explore the landscape of Dartmoor."
+  />
 </svelte:head>
 
-<ConstructionNotice siteWide />
-{@render children()}
-<GooeyCursor />
+<div class="site-top" data-transition-persistent>
+  <ConstructionNotice />
+  <div class="toolbar" inert={loading}>
+    <Header />
+    <Navigation />
+  </div>
+</div>
+
+<LiquidTransition mode="lens" backend="Auto" background={$theme.background}>
+  <Background />
+
+  <div inert={loading} aria-busy={loading}>
+    {@render children()}
+  </div>
+</LiquidTransition>
+
+{#if loading}
+  <InitialLoader {progress} />
+{/if}
+
+<style>
+  .site-top {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 10000;
+    pointer-events: none;
+  }
+
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin: 24px var(--page-gutter) 0;
+  }
+
+  @media (max-width: 520px) {
+    .toolbar { margin: 16px 12px 0; gap: 8px; }
+  }
+</style>
