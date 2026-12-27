@@ -1,6 +1,6 @@
 import { navigationIndex } from "../../navigation.ts";
 
-const normalize = (path: string) => path.replace(/\/+$/, "") || "/";
+import { stripLocale as normalize } from "../../locale.ts";
 
 export function resolveTransition(fromPath: string, toPath: string, delta?: number) {
   const from = normalize(fromPath);

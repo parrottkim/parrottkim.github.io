@@ -7,7 +7,7 @@
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
-    "dev": "vite dev",
+    "dev": "vite dev --host 0.0.0.0 --port 5173 --strictPort",
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "html-to-image": "^1.11.13",
+    "i18next": "^27.2.17",
     "lenis": "^1.3.32",
     "liquid-gl": "3.0.0",
     "three": "^0.188.0"

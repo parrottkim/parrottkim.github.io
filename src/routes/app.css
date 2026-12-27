@@ -26,6 +26,9 @@
   --container-width: 100rem;
   --grid-gap: clamp(0.75rem, 1.5vw, 1.5rem);
   --page-height: 100svh;
+  --navigation-height: 52px;
+  --navigation-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+  --navigation-clearance: calc(var(--navigation-height) + var(--navigation-bottom) + 12px);
 
   --font-size-caption: 0.75rem;
   --font-size-label: 0.875rem;
@@ -40,6 +43,13 @@
   --type-body-tracking: -0.032em;
   --type-heading-leading: 1.13;
   --type-heading-tracking: -0.05em;
+}
+
+@media (max-width: 680px), (max-height: 520px) {
+  :root {
+    --navigation-height: 48px;
+    --navigation-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 :root:lang(en) {

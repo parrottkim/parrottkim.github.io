@@ -1,27 +1,30 @@
 <script lang="ts">
   import ContinueLink from "#lib/components/layout/ContinueLink.svelte";
+  import { getLanguage } from "#lib/i18n.svelte.ts";
+  const language = getLanguage();
 </script>
 
-<section class="works" data-transition-frame>
-  <h1>Works</h1>
-  <p>Converge — Incoming Page</p>
+<section class="about" data-transition-frame>
+  <h1>ABOUT</h1>
+  <p>{language.t("pages.about.body")}</p>
   <ContinueLink />
 </section>
 
 <style>
-  .works {
+  .about {
     display: grid;
     place-content: center;
     text-align: center;
     min-height: 100svh;
+    padding-block: var(--navigation-clearance);
     gap: 24px;
   }
 
-  .works h1 {
+  .about h1 {
     line-height: 1;
   }
 
-  .works p {
+  .about p {
     margin-top: -12px;
   }
 </style>

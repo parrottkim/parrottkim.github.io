@@ -119,7 +119,10 @@ export function scene(
     // Fade the initial velocity boost to zero with a matching slope at halfway.
     const lead = easing.lensReverseStart * p * Math.max(0, 1 - 2 * p) ** 2;
     motion[1] = reverse ? -(t + lead) : t;
-    motion[3] = Math.min(0.5, Math.max(0, optics.refraction.lens)) * smooth(1 - Math.abs(2 * p - 1));
+    // Scale only the distortion, keeping travel identical in both orientations.
+    const { lens, mobileLensRatio } = optics.refraction;
+    const strength = lens * mix(mobileLensRatio, 1, ramp(m, 480, 768));
+    motion[3] = Math.min(0.5, Math.max(0, strength)) * smooth(1 - Math.abs(2 * p - 1));
     add(w / 2, h / 2, Math.hypot(w, h) / 2 + 0.25 * m);
     offsets.push(0, 0);
     incoming = 1;

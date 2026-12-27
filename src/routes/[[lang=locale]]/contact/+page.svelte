@@ -2,26 +2,27 @@
   import ContinueLink from "#lib/components/layout/ContinueLink.svelte";
 </script>
 
-<section class="about" data-transition-frame>
-  <h1>ABOUT</h1>
+<section class="contact" data-transition-frame>
+  <h1>Contact</h1>
   <p>Converge — Incoming Page</p>
   <ContinueLink />
 </section>
 
 <style>
-  .about {
+  .contact {
     display: grid;
     place-content: center;
     text-align: center;
     min-height: 100svh;
+    padding-block: var(--navigation-clearance);
     gap: 24px;
   }
 
-  .about h1 {
+  .contact h1 {
     line-height: 1;
   }
 
-  .about p {
+  .contact p {
     margin-top: -12px;
   }
 </style>

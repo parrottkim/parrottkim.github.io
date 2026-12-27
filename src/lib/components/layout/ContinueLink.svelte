@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
+  import { getLanguage } from "#lib/i18n.svelte.ts";
   import { page } from "$app/state";
   import { nextNavigationItem } from "#lib/navigation.ts";
 
-  const next = $derived(nextNavigationItem(page.route.id ?? page.url.pathname));
+  const language = getLanguage();
+  const next = $derived(nextNavigationItem(page.url.pathname));
 </script>
 
 {#if next}
-  <a href={resolve(next.href)} class="liquid-button">
+  <a href={language.href(next.href)} class="liquid-button">
     <span>Continue</span>
   </a>
 {/if}

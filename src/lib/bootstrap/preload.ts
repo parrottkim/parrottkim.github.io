@@ -14,7 +14,8 @@ export function createPreload() {
     reveal() {
       revealed = true;
       tasks.length = 0;
-      update = undefined;
+      // Settle an outstanding wait when startup falls back or is cancelled.
+      update?.();
     },
     register(weight = 1) {
       if (revealed) return () => {};
@@ -35,7 +36,7 @@ export function createPreload() {
             total += weight;
             complete += weight * fraction;
           }
-          report(total ? complete / total : 1);
+          if (!revealed) report(total ? complete / total : 1);
           if (complete === total) {
             update = undefined;
             resolve();

@@ -32,3 +32,17 @@ test("an empty route does not wait on a different layout's models", async () => 
   about.reveal();
   assert.equal(home.revealed, false);
 });
+
+test("fallback releases a stalled startup and ignores late asset callbacks", async () => {
+  const preload = createPreload();
+  const terrain = preload.register(9);
+  const progress = [];
+  const done = preload.wait(value => progress.push(value));
+  terrain(0.5);
+  preload.reveal();
+  await done;
+  terrain();
+  preload.reveal();
+  assert.equal(preload.revealed, true);
+  assert.deepEqual(progress, [0, 0.5]);
+});

@@ -1,6 +1,7 @@
 import {
   attachTransitionBackground,
   hasTransitionFrame,
+  isTransitionRenderer,
 } from "./persistent.js";
 import { transitioning } from "../liquid-transition/states.js";
 import { requestEffectsFrame, cancelEffectsFrame } from "../core/frame.js";
@@ -30,7 +31,7 @@ export function initializeLiquidGL(onReady: () => void) {
   const backgrounds = createLiveBackgrounds(
     (renderer) =>
       hasTransitionFrame() &&
-      !!renderer.canvas.closest("[data-transition-persistent]"),
+      isTransitionRenderer(renderer),
   );
   const pending = new Set<HTMLElement>();
   const adapters = new Map<NonNullable<Lens["renderer"]>, () => void>();
@@ -109,22 +110,29 @@ export function initializeLiquidGL(onReady: () => void) {
     const renderers = new Set(
       Array.from(lenses.values(), (lens) => lens.renderer),
     );
+    const persistentRenderers = new Set([...lenses.entries()]
+      .filter(([element]) => !!element.closest("[data-transition-persistent]"))
+      .map(([, lens]) => lens.renderer));
     for (const [renderer, detach] of adapters) {
-      if (!renderers.has(renderer)) {
+      if (!persistentRenderers.has(renderer)) {
         detach();
         adapters.delete(renderer);
       }
     }
-    for (const renderer of renderers) {
+    for (const renderer of persistentRenderers) {
       if (renderer && !adapters.has(renderer))
-        adapters.set(renderer, attachTransitionBackground(renderer));
+        adapters.set(renderer, attachTransitionBackground(renderer, true));
     }
     backgrounds.sync(renderers, targets);
     syncing = false;
     finish();
     if (refresh) {
       refresh = false;
-      for (const renderer of renderers) void renderer?.captureSnapshot();
+      for (const renderer of renderers) {
+        void renderer?.captureSnapshot()?.catch((error) => {
+          console.warn("Liquid snapshot refresh failed", error);
+        });
+      }
     }
   }
 

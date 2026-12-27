@@ -41,21 +41,31 @@
       const step = width < 768 ? 32 : 48;
       const crossSize = 8;
 
+      const centerX = width / 2;
+      const centerY = height / 2;
+
+      const offsetX = centerX % step;
+      const offsetY = centerY % step;
+
       context.fillStyle = gridLine;
 
-      for (let x = 0; x < width; x += step) {
+      for (let x = offsetX; x < width; x += step) {
         context.fillRect(x, 0, 1, height);
       }
 
-      for (let y = 0; y < height; y += step) {
+      for (let y = offsetY; y < height; y += step) {
         context.fillRect(0, y, width, 1);
       }
 
       // Cross markers
+      const crossStep = step * 4;
+      const crossOffsetX = centerX % crossStep;
+      const crossOffsetY = centerY % crossStep;
+
       context.beginPath();
 
-      for (let x = step * 3; x < width + crossSize; x += step * 4) {
-        for (let y = step * 3; y < height + crossSize; y += step * 4) {
+      for (let x = crossOffsetX; x < width + crossSize; x += crossStep) {
+        for (let y = crossOffsetY; y < height + crossSize; y += crossStep) {
           context.moveTo(x - crossSize, y);
           context.lineTo(x + crossSize, y);
           context.moveTo(x, y - crossSize);

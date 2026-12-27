@@ -26,7 +26,11 @@
   }
 
   @media (max-width: 680px) {
-    .liquid-header { padding: 12px; }
-    h6 { display: none; }
+    .liquid-header {
+      padding: 12px;
+    }
+    h6 {
+      display: none;
+    }
   }
 </style>

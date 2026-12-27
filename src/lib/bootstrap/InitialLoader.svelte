@@ -1,14 +1,15 @@
 <script lang="ts">
   import { asset } from "$app/paths";
-  import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
 
-  let { progress }: { progress: number } = $props();
+  let { progress, mounted }: { progress: number; mounted: boolean } = $props();
 </script>
 
 <div
+  id="initial-loader"
   class="loader"
+  data-mounted={mounted ? "" : undefined}
   data-liquid-ignore
   out:fade={{ duration: prefersReducedMotion.current ? 0 : 400 }}
 >
@@ -43,9 +44,11 @@
 </div>
 
 <style>
-  :global(html:has(.loader[data-liquid-ignore])) {
+  :global(html:has(.loader[data-mounted]:not([hidden]))) {
     overflow: hidden;
   }
+
+  .loader:global([hidden]) { display: none; }
 
   .loader {
     position: fixed;

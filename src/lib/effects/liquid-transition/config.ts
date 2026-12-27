@@ -81,7 +81,12 @@ export const merge = {
 };
 
 export const glass = {
-  refraction: { index: 1.4, distance: 0.05, lens: 0.3 }, // 렌즈 왜곡 0~0.5
+  refraction: {
+    index: 1.4,
+    distance: 0.05,
+    lens: 0.3, // 렌즈 왜곡 0~0.5
+    mobileLensRatio: 0.45, // 화면의 짧은 변이 480px 이하일 때 적용할 비율
+  },
   dispersion: 7,
   reflection: { fresnel: 0.2, glare: 0.9 },
   roughness: 0.2, // 0~1, 높을수록 하이라이트가 넓고 약해집니다.

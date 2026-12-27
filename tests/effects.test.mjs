@@ -15,11 +15,28 @@ const hooks = registerHooks({
 });
 const { scene } = await import('../src/lib/effects/liquid-transition/motion/scene.ts');
 const { buildFlow } = await import('../src/lib/effects/liquid-transition/motion/converge.ts');
-const { droplets } = await import('../src/lib/effects/liquid-transition/config.ts');
+const { droplets, glass } = await import('../src/lib/effects/liquid-transition/config.ts');
 const { createTransition } = await import('../src/lib/effects/liquid-transition/controller.ts');
 hooks.deregister();
 
 const viewports = [[1440, 900], [390, 844], [1024, 1024], [2560, 1080]];
+
+test('mobile lens reduces distortion without changing travel in either orientation', () => {
+  const { lens, mobileLensRatio } = glass.refraction;
+  for (const reverse of [false, true]) {
+    const motion = (w, h, p) => scene(w, h, 'lens', p, { reverse }).motion;
+    assert.equal(motion(1440, 900, 0.5)[3], lens);
+    assert.equal(motion(390, 844, 0.5)[3], lens * mobileLensRatio);
+    const mid = motion(600, 900, 0.5)[3];
+    assert.ok(mid > lens * mobileLensRatio && mid < lens);
+    for (const p of [0, 0.25, 0.5, 0.75, 1]) {
+      const phone = motion(390, 844, p);
+      assert.equal(phone[3], motion(844, 390, p)[3]);
+      assert.equal(phone[1], motion(1440, 900, p)[1]);
+      if (p === 0 || p === 1) assert.equal(phone[3], 0);
+    }
+  }
+});
 
 test('reverse lens moves immediately and rejoins the original curve halfway', () => {
   const travel = (p, reverse) => scene(1440, 900, 'lens', p, { reverse }).motion[1];

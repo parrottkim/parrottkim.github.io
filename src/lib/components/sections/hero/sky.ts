@@ -1,6 +1,7 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { asset } from "$app/paths";
+import { atmosphere, ridgeBacklight, terrainLighting, twilightClock } from "./twilight.ts";
 import { createSkyCycle } from "./sky-cycle.ts";
 
 export const lightDirection = new T.Vector3().setFromSphericalCoords(
@@ -14,7 +15,9 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
   const progress = { value: Number(dark) };
   const sweep = { value: cycle.sweep };
   const viewportWidth = { value: 1 };
-  const dusk = { value: Number(dark) };
+  const twilightUniforms = { progress, sweep, viewportWidth };
+  const alpenglowColor = { value: new T.Color(0xff9966) };
+  const moonColor = { value: new T.Color(0xb2cfff) };
   const dome = new T.Group();
   scene.add(dome);
   const dawnLight = { value: null as T.Texture | null };
@@ -43,7 +46,7 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
       mesh.material = new T.ShaderMaterial({
         side: T.DoubleSide, depthWrite: false, toneMapped: false,
         uniforms: {
-          clouds: { value: clouds }, progress, sweep, viewportWidth,
+          clouds: { value: clouds }, ...twilightUniforms,
           lightDirection: { value: lightDirection },
         },
         vertexShader: `
@@ -57,9 +60,10 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
         fragmentShader: `
           #include <common>
           uniform sampler2D clouds;
-          uniform float progress, sweep, viewportWidth;
+          ${twilightClock}
           uniform vec3 lightDirection;
           varying vec3 localRay, worldRay;
+          ${atmosphere}
           void main() {
             // Reconstruct spherical UVs per pixel to avoid faceted clouds.
             vec3 ray = normalize(localRay);
@@ -71,18 +75,7 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
             uv += smoothstep(0.02, 0.10, ray.z) * flow * texel * 6.0;
             vec3 day = textureLod(clouds, uv, 2.4).rgb;
 
-            float x = gl_FragCoord.x / viewportWidth;
-            const float feather = 0.07;
-            float boundary = 0.5 + sweep * (0.5 - x) * (1.0 - 2.0 * feather);
-            float night = smoothstep(boundary - feather, boundary + feather, progress);
-            vec3 color = mix(day, day * vec3(0.025, 0.05, 0.12), night);
-
-            float d = length(normalize(worldRay) - lightDirection);
-            float halo = 0.45 * exp(-9.0 * d) + 0.35 * exp(-42.0 * d);
-            color = mix(color, mix(vec3(1.0, 0.74, 0.51), vec3(0.12, 0.22, 0.44), night), halo);
-            float disk = 1.0 - smoothstep(0.014, 0.016 + fwidth(d), d);
-            color = mix(color, mix(vec3(1.0, 0.98, 0.89), vec3(0.74, 0.86, 1.0), night), disk);
-            gl_FragColor = vec4(color, 1.0);
+            gl_FragColor = vec4(skyColor(day, normalize(worldRay)), 1.0);
             #include <colorspace_fragment>
           }
         `,
@@ -135,21 +128,50 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
     cycle.setDark(isDark);
   }
 
-  // Blend prefiltered lighting without rebuilding the environment on each frame.
-  function bind(material: T.MeshStandardMaterial) {
+  // Three sorts the shadow-casting sun before the unshadowed slope fill.
+  const terrainLights = T.ShaderChunk.lights_fragment_begin
+    .replace("directionalLight = directionalLights[ i ];", `
+      directionalLight = directionalLights[ i ];
+      directionalLight.color *= UNROLLED_LOOP_INDEX == 0 ? daylight : 1.0 - terrainNight;
+      directionalLight.color += moonColor * (UNROLLED_LOOP_INDEX == 0 ? 0.37 : 0.14) * moonlight;
+      directionalLight.color += alpenglowColor * alpenglow
+        * (UNROLLED_LOOP_INDEX == 0 ? 1.8 : 0.52);`)
+    .replace(/getDirectionalLightInfo\([\s\S]*?(?=RE_Direct\()/, (sun) => sun + ridgeBacklight)
+    .replace("getHemisphereLightIrradiance(", "mix(2.3, 0.55, terrainNight) * getHemisphereLightIrradiance(");
+
+  function bind(material: T.MeshStandardMaterial, height: number) {
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { dawnLight, moonLight, dusk });
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <envmap_physical_pars_fragment>",
-        `uniform samplerCube dawnLight, moonLight;
-         uniform float dusk;
-         vec4 skyLight(vec3 direction, float lod) {
-           if (dusk <= 0.0) return textureLod(dawnLight, direction, lod);
-           if (dusk >= 1.0) return textureLod(moonLight, direction, lod);
-           return mix(textureLod(dawnLight, direction, lod), textureLod(moonLight, direction, lod), dusk);
-         }
-         ${T.ShaderChunk.envmap_physical_pars_fragment.replaceAll("textureLod( envMap,", "skyLight(")}`,
-      );
+      Object.assign(shader.uniforms, {
+        dawnLight, moonLight, moonColor, alpenglowColor, ...twilightUniforms,
+        terrainHeight: { value: Math.max(height, 0.001) },
+        sunDirection: { value: lightDirection },
+      });
+      // The terrain base is at world Y = 0. Use one range across all mesh tiles.
+      shader.vertexShader = `uniform float terrainHeight;
+        uniform vec3 sunDirection;
+        varying vec2 terrainExposure;
+        ${shader.vertexShader}`.replace("#include <project_vertex>", `
+          #include <project_vertex>
+          vec3 slope = transformNormalByInverseViewMatrix(normalize(transformedNormal), viewMatrix);
+          terrainExposure.x = (modelMatrix * vec4(transformed, 1.0)).y / terrainHeight;
+          terrainExposure.y = dot(slope, sunDirection);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <envmap_physical_pars_fragment>", `
+          ${twilightClock}
+          varying vec2 terrainExposure;
+          uniform vec3 moonColor, alpenglowColor;
+          uniform samplerCube dawnLight, moonLight;
+          float terrainNight;
+          vec4 skyLight(vec3 direction, float lod) {
+            if (terrainNight <= 0.0) return textureLod(dawnLight, direction, lod) * 0.55;
+            if (terrainNight >= 1.0) return textureLod(moonLight, direction, lod) * 0.105;
+            return mix(textureLod(dawnLight, direction, lod) * 0.55,
+                       textureLod(moonLight, direction, lod) * 0.105, terrainNight);
+          }
+          ${T.ShaderChunk.envmap_physical_pars_fragment.replaceAll("textureLod( envMap,", "skyLight(")}`)
+        .replace("#include <lights_fragment_begin>", `
+          ${terrainLighting}
+          ${terrainLights}`);
     };
   }
 
@@ -161,8 +183,7 @@ export function createSky(scene: T.Scene, renderer: T.WebGLRenderer, dark: boole
       viewportWidth.value = Math.max(1, renderer.domElement.width);
       sweep.value = cycle.sweep;
       progress.value = cycle.advance(now, motion);
-      dusk.value = T.MathUtils.smoothstep(progress.value, 0.18, 0.93);
-      return dusk.value;
+      return T.MathUtils.smoothstep(progress.value, 0.18, 0.93);
     },
     dispose() {
       disposed = true;

@@ -33,6 +33,14 @@
     let frame: number;
     let disposed = false;
     let start = 0;
+    let ringDeadline: ReturnType<typeof setTimeout> | undefined;
+
+    function finishLoading() {
+      clearTimeout(ringDeadline);
+      if (!firstFrame) return;
+      firstFrame = false;
+      reportLandscape();
+    }
 
     // Scene
 
@@ -40,28 +48,14 @@
 
     // Lighting
 
-    const sunlight = new T.DirectionalLight();
-    const slopeFill = new T.DirectionalLight();
+    const sunlight = new T.DirectionalLight(0xffd4ac, 1.7);
+    const slopeFill = new T.DirectionalLight(0xffd4ac, 0.62);
     const fallback = new T.HemisphereLight();
     let sky: ReturnType<typeof createSky> | undefined;
     let unsubscribe: (() => void) | undefined;
-    const dayColor = new T.Color(0xffd4ac);
-    const moonColor = new T.Color(0xb2cfff);
     scene.background = new T.Color(
       getComputedStyle(host).getPropertyValue("--hero-background").trim(),
     );
-
-    const updateLighting = (night: number) => {
-      sunlight.color.lerpColors(dayColor, moonColor, night);
-      // Compensate for the higher sun so the snowfield keeps its exposure.
-      sunlight.intensity = T.MathUtils.lerp(1.7, 0.37, night);
-      slopeFill.color.copy(sunlight.color);
-      slopeFill.intensity = T.MathUtils.lerp(0.62, 0.14, night);
-      scene.environmentIntensity = T.MathUtils.lerp(0.55, 0.105, night);
-      fallback.intensity = scene.environment
-        ? 0
-        : T.MathUtils.lerp(2.3, 0.55, night);
-    };
 
     const shadow = sunlight.shadow;
 
@@ -80,6 +74,7 @@
       pointer = new T.Vector2(),
       smooth = new T.Vector2();
 
+    const compact = matchMedia("(any-pointer: coarse), (max-width: 768px)").matches;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
     // Models
@@ -90,7 +85,7 @@
 
     const initializeRenderer = () => {
       renderer = new T.WebGLRenderer({
-        antialias: true,
+        antialias: !compact,
         alpha: true,
         preserveDrawingBuffer: true,
       });
@@ -98,7 +93,7 @@
       renderer.setClearColor(0x000000, 0);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFShadowMap;
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.5 : 2));
       renderer.toneMapping = T.NeutralToneMapping;
       renderer.outputColorSpace = T.SRGBColorSpace;
 
@@ -119,7 +114,7 @@
 
       shadow.camera = new T.OrthographicCamera(-120, 120, 56, -30, 1, 300);
 
-      shadow.mapSize.set(2048, 1024);
+      shadow.mapSize.set(compact ? 1024 : 2048, compact ? 512 : 1024);
       shadow.normalBias = 0.065;
       shadow.bias = -0.00008;
       shadow.autoUpdate = false;
@@ -171,7 +166,9 @@
     // Model Loader
 
     const load = () =>
-      loader.loadAsync(asset("models/terrain.glb"), (e) => {
+      loader.loadAsync(compact || renderer.capabilities.maxTextureSize < 8192
+        ? asset("models/terrain-mobile.glb")
+        : asset("models/terrain.glb"), (e) => {
         if (!disposed && e.total)
           reportLandscape(Math.min(0.85, (e.loaded / e.total) * 0.85));
       });
@@ -222,6 +219,11 @@
           renderer.capabilities.getMaxAnisotropy(),
         );
 
+        const terrain = normalize(g.scene, 180);
+        const box = new T.Box3().setFromObject(terrain);
+        terrain.position.y -= box.min.y;
+        const height = box.max.y - box.min.y;
+
         g.scene.traverse((mesh) => {
           if (!(mesh instanceof T.Mesh)) return;
 
@@ -229,7 +231,7 @@
 
           if (!(material instanceof T.MeshStandardMaterial)) return;
 
-          sky?.bind(material);
+          sky?.bind(material, height);
           if (material.map) {
             material.map.anisotropy = anisotropy;
           }
@@ -242,14 +244,7 @@
           mesh.receiveShadow = true;
         });
 
-        const terrain = normalize(g.scene, 180);
-
         scene.add(terrain);
-
-        const box = new T.Box3().setFromObject(terrain);
-
-        terrain.position.y -= box.min.y;
-
         shadow.needsUpdate = true;
       } catch {
         if (!disposed) {
@@ -270,8 +265,7 @@
       await Promise.all([sky.select(initialDark), loadSkybox(), loadTerrain()]);
 
       if (disposed || error) {
-        firstFrame = false;
-        reportLandscape();
+        finishLoading();
         return;
       }
 
@@ -282,6 +276,8 @@
         void sky?.select(dark);
       });
       ready = true;
+      // A delayed texture or an out-of-bounds ring must not block a usable scene.
+      ringDeadline = setTimeout(finishLoading, 1500);
     };
 
     // Pointer Events
@@ -379,9 +375,8 @@
       bubbles: true,
     });
 
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
-
+    let ringFailed = false;
+    const draw = (now: number) => {
       const motion = !reduced.matches;
 
       const interactive = motion && preload.revealed && !$transitioning;
@@ -397,15 +392,19 @@
 
       const night = sky?.update(now, motion, camera) ?? 0;
 
-      updateLighting(night);
+      fallback.intensity = scene.environment ? 0 : 1;
       renderer.render(scene, camera);
 
       if (ready) {
-        const rendered = onFrame(
-          renderer,
-          interactive ? smooth : pointerOrigin,
-          night,
-        );
+        let rendered = true;
+        if (!ringFailed) {
+          try {
+            rendered = !!onFrame(renderer, interactive ? smooth : pointerOrigin, night);
+          } catch (cause) {
+            ringFailed = true;
+            console.warn("Liquid ring unavailable", cause);
+          }
+        }
 
         if (
           rendered &&
@@ -419,10 +418,18 @@
           renderer.domElement.dispatchEvent(backgroundFrame);
         }
 
-        if (firstFrame && rendered) {
-          firstFrame = false;
-          reportLandscape();
-        }
+        if (firstFrame && rendered) finishLoading();
+      }
+    };
+
+    const tick = (now: number) => {
+      if (disposed) return;
+      try {
+        draw(now);
+        frame = requestAnimationFrame(tick);
+      } catch (cause) {
+        console.warn("Landscape rendering failed", cause);
+        cleanup();
       }
     };
 
@@ -437,8 +444,7 @@
         if (disposed) return;
         console.error("Landscape initialization failed", cause);
         error = "Landscape could not be loaded.";
-        firstFrame = false;
-        reportLandscape();
+        finishLoading();
       });
 
       // Pointer
@@ -454,8 +460,9 @@
     // Cleanup
 
     const cleanup = () => {
+      if (disposed) return;
       disposed = true;
-      reportLandscape();
+      finishLoading();
 
       unsubscribe?.();
       cancelAnimationFrame(frame);
@@ -479,7 +486,6 @@
       initialize();
     } catch {
       error = "3D rendering is unavailable on this device.";
-      firstFrame = false;
       cleanup();
       return;
     }

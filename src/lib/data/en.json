@@ -1,0 +1,25 @@
+{
+  "name": "Hyunjin Kim",
+  "light": "Switch to light mode",
+  "dark": "Switch to dark mode",
+  "imageAlt": "Liquid glass ring",
+  "pages": {
+    "home": {
+      "title": "Hyunjin Kim | Software Engineer",
+      "description": "Explore software engineer Hyunjin Kim’s portfolio, projects and approach to solving problems from a user’s perspective."
+    },
+    "about": {
+      "title": "About | Hyunjin Kim",
+      "description": "How software engineer Hyunjin Kim approaches complex problems and refines the details of a service for the people who use it.",
+      "body": "Hi, I’m Hyunjin Kim. I believe good software starts with understanding the people who use it. I like to look at problems from their perspective and find clear, intuitive ways to organize complex ideas. I pay attention to the small details that make a service easy for everyone to use."
+    },
+    "works": {
+      "title": "Projects | Hyunjin Kim",
+      "description": "Software projects and development work by Hyunjin Kim."
+    },
+    "contact": {
+      "title": "Contact | Hyunjin Kim",
+      "description": "Contact information for project inquiries and collaborations with software engineer Hyunjin Kim."
+    }
+  }
+}

@@ -1,13 +1,16 @@
+import { stripLocale } from "./locale.ts";
+
 // Display order for the site menu, Continue links and page transitions.
 export const navigationItems = [
-  { href: "/", label: "Home" },
-  { href: "/about", label: "About" },
-  { href: "/works", label: "Works" },
-  { href: "/contact", label: "Contact" },
+  { key: "home", label: "Home", href: "/" },
+  { key: "about", label: "About", href: "/about" },
+  { key: "works", label: "Works", href: "/works" },
+  { key: "contact", label: "Contact", href: "/contact" },
 ] as const;
 
 // Detail pages inherit the most specific matching menu section.
 export function navigationIndex(path: string) {
+  path = stripLocale(path);
   let match = -1;
   for (const [index, { href }] of navigationItems.entries()) {
     if (path === href) return index;

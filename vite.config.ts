@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     sveltekit({
+      prerender: { entries: ["*", "/", "/ko/", "/en/"] },
       adapter: adapter({
         fallback: "404.html",
       }),

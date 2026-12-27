@@ -55,5 +55,12 @@
 
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>
+    <script>
+      // Keep prerendered links usable if the client bundle fails to start.
+      setTimeout(() => {
+        const loader = document.getElementById("initial-loader");
+        if (loader && !loader.hasAttribute("data-mounted")) loader.hidden = true;
+      }, 15000);
+    </script>
   </body>
 </html>
