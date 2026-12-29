@@ -1,14 +1,15 @@
 import { readable } from "svelte/store";
 
-// app.html sets data-theme before first paint and follows the OS preference.
-export const theme = readable({ dark: false, background: "#f2f3f4" }, (set) => {
+// app.html sets the DOM theme before paint and follows OS changes.
+export const theme = readable({ dark: false }, (set) => {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  let dark: boolean | undefined;
   const update = () => {
-    set({
-      dark: root.dataset.theme === "dark",
-      background: getComputedStyle(root).getPropertyValue("--transition-background").trim(),
-    });
+    const next = root.dataset.theme === "dark";
+    if (next === dark) return;
+    dark = next;
+    set({ dark });
   };
   update();
   const observer = new MutationObserver(update);

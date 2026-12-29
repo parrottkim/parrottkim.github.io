@@ -5,21 +5,66 @@
   "imageAlt": "유리 고리",
   "pages": {
     "home": {
-      "title": "김현진 | Software Engineer",
+      "title": "Software Engineer | 김현진",
       "description": "소프트웨어 엔지니어 김현진의 포트폴리오입니다. 사용자의 관점에서 문제를 풀어가는 개발 철학과 프로젝트를 소개합니다."
     },
     "about": {
       "title": "소개 | 김현진",
-      "description": "소프트웨어 엔지니어 김현진이 사용자의 관점에서 복잡한 문제를 풀고 서비스의 세부 경험을 다듬는 방법을 소개합니다.",
-      "body": "안녕하세요, 김현진입니다. 좋은 서비스는 사용자를 이해하는 것에서 시작한다고 생각합니다. 이러한 생각을 바탕으로 사용자의 관점에서 문제를 바라보고, 복잡한 문제를 명확하고 직관적인 구조로 풀어내는 과정에 관심이 있습니다. 나아가 작은 디테일까지 세심하게 다듬으며 누구나 쉽고 편리하게 사용할 수 있는 서비스를 만들어가고자 합니다."
+      "description": "소프트웨어 엔지니어 김현진의 개발 철학과 경력, 관심사를 소개합니다.",
+      "about": {
+        "heading": "ABOUT",
+        "body": "안녕하세요, 김현진입니다. 사용자의 관점에서 문제를 바라보고, 복잡한 문제를 명확하고 직관적으로 풀어내는 데 관심이 있습니다. 작은 디테일까지 고민하며 누구나 쉽게 사용할 수 있는 서비스를 만들고자 합니다."
+      },
+      "experience": {
+        "heading": "EXPERIENCE",
+        "items": {
+          "dan-tech-2024": {
+            "role": "소프트웨어 엔지니어",
+            "company": "단테크"
+          },
+          "safejibsa": {
+            "role": "프론트엔드 개발자",
+            "company": "안전집사"
+          },
+          "humilylab": {
+            "role": "프론트엔드 개발자",
+            "company": "휴밀리랩"
+          },
+          "dan-tech-2020": {
+            "role": "소프트웨어 엔지니어",
+            "company": "단테크"
+          }
+        }
+      },
+      "interests": {
+        "heading": "INTERESTS",
+        "items": {
+          "music": {
+            "interest": "Music",
+            "description": "좋아하는 음악을 들으며 하루의 속도를 늦춥니다."
+          },
+          "swimming": {
+            "interest": "Swimming",
+            "description": "물속에서는 호흡과 움직임에만 집중합니다."
+          },
+          "gaming": {
+            "interest": "Gaming",
+            "description": "게임 속 낮선 세계를 탐험하는 걸 좋아합니다."
+          }
+        }
+      }
     },
     "works": {
       "title": "프로젝트 | 김현진",
-      "description": "소프트웨어 엔지니어 김현진의 프로젝트와 개발 작업을 소개하는 페이지입니다."
+      "description": "소프트웨어 엔지니어 김현진의 프로젝트와 개발 작업을 소개하는 페이지입니다.",
+      "heading": "Works",
+      "body": "Converge — Incoming Page"
     },
     "contact": {
       "title": "연락처 | 김현진",
-      "description": "소프트웨어 엔지니어 김현진의 협업 및 프로젝트 문의를 위한 연락처 페이지입니다."
+      "description": "소프트웨어 엔지니어 김현진의 협업 및 프로젝트 문의를 위한 연락처 페이지입니다.",
+      "heading": "Contact",
+      "body": "Converge — Incoming Page"
     }
   }
 }

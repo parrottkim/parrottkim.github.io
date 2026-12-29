@@ -1,12 +1,17 @@
-import { navigationIndex } from "../../navigation.ts";
+import { navigationIndex } from "#lib/navigation.ts";
+import { stripLocale } from "#lib/locale.ts";
 
-import { stripLocale as normalize } from "../../locale.ts";
+export type TransitionDirection = { mode?: "converge"; reverse: boolean };
 
-export function resolveTransition(fromPath: string, toPath: string, delta?: number) {
-  const from = normalize(fromPath);
-  const to = normalize(toPath);
+export function resolveTransition(
+  fromPath: string,
+  toPath: string,
+  delta?: number,
+): TransitionDirection {
+  const from = stripLocale(fromPath);
+  const to = stripLocale(toPath);
   if (from !== to && (from === "/" || to === "/")) {
-    return { mode: "converge" as const, reverse: to === "/" };
+    return { mode: "converge", reverse: to === "/" };
   }
 
   if (delta !== undefined) return { reverse: delta < 0 };
@@ -17,6 +22,6 @@ export function resolveTransition(fromPath: string, toPath: string, delta?: numb
     return { reverse: target < source };
   }
 
-  // Inside a section or outside the menu, only a return to a parent goes back.
+  // 같은 메뉴 안에서는 상위 경로로 돌아갈 때만 역방향이다.
   return { reverse: from.startsWith(to + "/") };
 }

@@ -1,28 +1,16 @@
 <script lang="ts">
-  import ContinueLink from "#lib/components/layout/ContinueLink.svelte";
+  import { press } from "#lib/effects/ui/press.ts";
+  import { getLanguage } from "#lib/i18n.svelte.ts";
+  import { nextNavigationItem } from "#lib/navigation.ts";
+
+  const language = getLanguage();
+  const nextPage = nextNavigationItem("/works")!;
 </script>
 
-<section class="works" data-transition-frame>
-  <h1>Works</h1>
-  <p>Converge — Incoming Page</p>
-  <ContinueLink />
+<section class="page-section" data-scene="works">
+  <h1 data-scene-text>{language.text.pages.works.heading}</h1>
+  <p data-scene-text>{language.text.pages.works.body}</p>
+  <a {@attach press} href={language.href(nextPage.href)} class="liquid-button">
+    <span data-scene-text>Continue</span>
+  </a>
 </section>
-
-<style>
-  .works {
-    display: grid;
-    place-content: center;
-    text-align: center;
-    min-height: 100svh;
-    padding-block: var(--navigation-clearance);
-    gap: 24px;
-  }
-
-  .works h1 {
-    line-height: 1;
-  }
-
-  .works p {
-    margin-top: -12px;
-  }
-</style>

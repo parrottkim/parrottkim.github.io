@@ -1,18 +1,15 @@
-import { droplets } from '../config.js';
-// All coordinates use the bottom left as origin. The same functions are emitted
-// for GLSL and WGSL so both optical passes agree on the moving surface.
+import { droplets } from "../config.ts";
+
 export function motionShader(wgsl = false) {
   const { rain, dissolve } = droplets;
   const code = `
-// Fractional hashes stay identical when the playhead is scrubbed in reverse.
 float grain(float id){
-  float seed=${wgsl ? 'u.circles[0].x' : 'u_circles[0].x'};
+  float seed=${wgsl ? "u.circles[0].x" : "u_circles[0].x"};
   float f=fract(id*0.1031+0.47+seed);
   return fract(f*(f+7.13)*3.17);
 }
 float rainDrop(vec2 pos,float pitch,float col,float row,float rows,float dy,float speed,float elapsed,float interval){
   if(row<0.0 || row>=rows){return 1.0;}
-  // The lattice only indexes candidates. Each drop has its own trajectory.
   float key=grain(11.0*col+7.0*row+0.37*row*col);
   float delay=0.80*(grain(key*71.0+row)-0.5)*interval;
   float age=elapsed-row*interval-delay;
@@ -21,11 +18,9 @@ float rainDrop(vec2 pos,float pitch,float col,float row,float rows,float dy,floa
   float drift=0.68*(grain(53.0*key+col)-0.5)*(1.0-settle);
   vec2 center=vec2((col+0.5+drift)*pitch,(row+0.5)*dy+max(0.0,-age)*speed);
   float dist=length(pos-center)-radius;
-  // Only deepen the interior after the disc covers its entire cell.
   return mix(dist,-pitch,smoothstep(0.97,1.0,settle)*(1.0-smoothstep(-0.012*pitch,0.0,dist)));
 }
-// Bottom-up coordinates. Each row falls until its own landing time.
-// Invert both branches of the trajectory to find the row at this pixel.
+// 픽셀 위치에서 궤적 두 구간을 역산해 해당 행을 찾는다.
 float stream(vec2 pos, float pitch, float time,float col){
   if(col<0.0){return 1.0;}
   float lane=grain(col);
@@ -43,7 +38,6 @@ float stream(vec2 pos, float pitch, float time,float col){
   float above=rainDrop(pos,pitch,col,row+1.0,rows,dy,speed,elapsed,interval);
   return min(d,min(above,below));
 }
-// Each fragment erodes in place as the release travels down through the rows.
 float bead(vec2 pos,vec4 m,float row,float col,float stagger){
   float pitch=m.w;
   if(col<0.0 || (col-stagger)*pitch>=m.z){return 1.0;}
@@ -71,8 +65,7 @@ float dissolve(vec2 pos,vec4 m){
   float neighbors=min(dissolveRow(pos,m,row-1.0),dissolveRow(pos,m,row+1.0));
   return min(dissolveRow(pos,m,row),neighbors);
 }
-// Treat the two pages as one strip. A single inverse projection keeps
-// their shared edge continuous and pins the four viewport boundaries.
+// 두 페이지를 한 띠로 역투영하면 경계가 이어지고 화면 가장자리가 고정된다.
 vec2 lensUV(vec2 uv, vec4 m){
   vec2 q=uv-vec2(0.5);
   vec2 edge=vec2(1.0)-4.0*q*q;
@@ -113,17 +106,14 @@ float sheet(vec2 p, vec4 m){
 `;
   if (!wgsl) return code;
   return code
-    .replace(
-      'vec2 lensUV(vec2 uv, vec4 m)',
-      'fn lensUV(uv: vec2f, m: vec4f) -> vec2f',
-    )
+    .replace("vec2 lensUV(vec2 uv, vec4 m)", "fn lensUV(uv: vec2f, m: vec4f) -> vec2f")
     .replace(/float (\w+)\(([^)]*)\)\{/g, (_, name: string, args: string) => {
-      const params = args.split(',').map((arg) => {
-        const [type, id] = arg.trim().split(' ');
-        return id + ': ' + (type === 'float' ? 'f32' : type + 'f');
+      const params = args.split(",").map((arg) => {
+        const [type, id] = arg.trim().split(" ");
+        return id + ": " + (type === "float" ? "f32" : type + "f");
       });
-      return 'fn ' + name + '(' + params.join(', ') + ') -> f32 {';
+      return "fn " + name + "(" + params.join(", ") + ") -> f32 {";
     })
-    .replace(/\b(?:float|vec2) (\w+)=/g, 'let $1 = ')
-    .replaceAll('vec2(', 'vec2f(');
+    .replace(/\b(?:float|vec2) (\w+)=/g, "let $1 = ")
+    .replaceAll("vec2(", "vec2f(");
 }

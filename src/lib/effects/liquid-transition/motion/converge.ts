@@ -1,7 +1,7 @@
-import { droplets, glass, merge } from '../config.js';
-import { absorbed, createTimeline, dropSlots, speedAt } from './converge-timeline.js';
+import { droplets, glass, merge } from "../config.ts";
+import { absorbed, createTimeline, dropSlots, speedAt } from "./converge-timeline.ts";
 
-// Keep the same random sample IDs for each property across resizes and seeks.
+// 크기 변경과 탐색 이후에도 난수 표본 번호를 유지한다.
 function seededRandom(seed: number) {
   return (id: number) => {
     const value = Math.sin(id * 127.1 + seed * 311.7) * 43758.5453;
@@ -10,22 +10,26 @@ function seededRandom(seed: number) {
 }
 
 type Timeline = ReturnType<typeof createTimeline>;
-type Contact = Timeline['drops'][number];
+type Contact = Timeline["drops"][number];
 
 function viewport(width: number, height: number) {
-  const cx = width / 2, cy = height / 2;
+  const cx = width / 2;
+  const cy = height / 2;
   const shortSide = Math.min(width, height);
   const corner = Math.hypot(cx, cy);
-  const rim = Math.min(glass.thickness.px, shortSide * glass.thickness.maxRatio) + 1;
+  const rim = glass.thickness.px + 1;
   return { cx, cy, shortSide, corner, cover: corner + rim, bridge: merge.converge * shortSide };
 }
 
 type Viewport = ReturnType<typeof viewport>;
 
-// Choose a point on the perimeter that will still be exposed at contact.
+// 접촉 순간에도 노출되는 둘레 지점을 고른다.
 function pathToPool(
-  { cx, cy, shortSide, corner }: Viewport, pool: number, radius: number,
-  index: number, random: ReturnType<typeof seededRandom>,
+  { cx, cy, shortSide, corner }: Viewport,
+  pool: number,
+  radius: number,
+  index: number,
+  random: ReturnType<typeof seededRandom>,
 ) {
   const id = index * 5;
   const clearance = Math.min(corner - 0.01, pool + Math.min(3 * radius, 0.7 * (corner - pool)));
@@ -33,12 +37,15 @@ function pathToPool(
   const vertical = cy - Math.sqrt(Math.max(0, clearance ** 2 - cx ** 2));
   const along = random(id + 2) * (horizontal + vertical);
   const x = (along < horizontal ? cx - along : cx) * (random(id + 6.3) < 0.5 ? -1 : 1);
-  const y = (along < horizontal ? cy : cy - (along - horizontal)) * (random(id + 7.7) < 0.5 ? -1 : 1);
+  const y =
+    (along < horizontal ? cy : cy - (along - horizontal)) * (random(id + 7.7) < 0.5 ? -1 : 1);
   const edge = Math.hypot(x, y);
-  const dx = x / edge, dy = y / edge;
+  const dx = x / edge;
+  const dy = y / edge;
   const start = 1 / Math.max(Math.abs(dx) / (cx + radius), Math.abs(dy) / (cy + radius));
   const target = index === 0 ? 0 : Math.min(edge, pool + radius);
-  const bend = (2 * random(id + 4) - 1) * Math.min(droplets.converge.bend * shortSide, (edge - target) * 0.18);
+  const bend =
+    (2 * random(id + 4) - 1) * Math.min(droplets.converge.bend * shortSide, (edge - target) * 0.18);
   return { dx, dy, start, target, bend };
 }
 
@@ -70,7 +77,11 @@ type Flow = ReturnType<typeof buildFlow>;
 type AddCircle = (x: number, y: number, radius: number) => void;
 
 function drawDrop(
-  drop: Flow['paths'][number], time: number, pool: number, view: Viewport, add: AddCircle,
+  drop: Flow["paths"][number],
+  time: number,
+  pool: number,
+  view: Viewport,
+  add: AddCircle,
 ) {
   if (time < drop.launch || time >= drop.finish) return;
   const { dx, dy, start, target, bend, hit, flight } = drop;
@@ -95,17 +106,25 @@ function drawDrop(
 
 let cached: Flow | undefined;
 
-export function converge(width: number, height: number, time: number, seed: number, add: AddCircle) {
+export function converge(
+  width: number,
+  height: number,
+  time: number,
+  seed: number,
+  add: AddCircle,
+) {
   if (cached?.width !== width || cached.height !== height || cached.seed !== seed) {
     cached = buildFlow(width, height, seed);
   }
   const { view, timeline, paths } = cached;
   const pending = timeline.firstPending(time);
   const pool = timeline.poolAt(time, pending);
-  if (pool > 0) add(view.cx, view.cy, pool);
+  if (pool > 0) {
+    add(view.cx, view.cy, pool);
+  }
   if (pool >= view.corner) return;
 
-  // Each slot can contain either its previous arrival or its next flight.
+  // 슬롯마다 이전 방울이 도착하거나 다음 방울이 이동 중이다.
   const end = Math.min(paths.length, pending + dropSlots);
   for (let i = Math.max(0, pending - dropSlots); i < end; i++) {
     drawDrop(paths[i], time, pool, view, add);

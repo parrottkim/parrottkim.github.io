@@ -1,45 +1,52 @@
-// Run with Node 24: node --test tests/effects.test.mjs
-import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import test from 'node:test';
-
-// Resolve the same relative TypeScript sources as the Vite build.
-const root = new URL('../src/lib/effects/liquid-transition/', import.meta.url).href;
-const hooks = registerHooks({
-  resolve(id, context, next) {
-    if (context.parentURL?.startsWith(root) && id.startsWith('.') && id.endsWith('.js')) {
-      return next(id.slice(0, -3) + '.ts');
-    }
-    return next(id);
-  },
-});
-const { scene } = await import('../src/lib/effects/liquid-transition/motion/scene.ts');
-const { buildFlow } = await import('../src/lib/effects/liquid-transition/motion/converge.ts');
-const { droplets, glass } = await import('../src/lib/effects/liquid-transition/config.ts');
-const { createTransition } = await import('../src/lib/effects/liquid-transition/controller.ts');
-hooks.deregister();
+import assert from "node:assert/strict";
+import test from "node:test";
+import { calculateTransitionScene } from "#lib/effects/liquid-transition/motion/transition-scene.ts";
+import { buildFlow } from "#lib/effects/liquid-transition/motion/converge.ts";
+import { droplets, glass } from "#lib/effects/liquid-transition/config.ts";
+import { resolveTransition } from "#lib/effects/liquid-transition/direction.ts";
+import { RenderGraph, TargetPool } from "#lib/effects/renderer/graph.ts";
+import { opticsFor } from "#lib/effects/liquid-transition/engine/optics.ts";
 
 const viewports = [[1440, 900], [390, 844], [1024, 1024], [2560, 1080]];
 
-test('mobile lens reduces distortion without changing travel in either orientation', () => {
-  const { lens, mobileLensRatio } = glass.refraction;
+test('phone lenses reduce distortion without changing forward or reverse travel', () => {
+  const { lens, lensMobile } = glass.refraction;
+  assert.equal(lens, 0.3);
+  assert.equal(lensMobile, lens / 4);
   for (const reverse of [false, true]) {
-    const motion = (w, h, p) => scene(w, h, 'lens', p, { reverse }).motion;
-    assert.equal(motion(1440, 900, 0.5)[3], lens);
-    assert.equal(motion(390, 844, 0.5)[3], lens * mobileLensRatio);
-    const mid = motion(600, 900, 0.5)[3];
-    assert.ok(mid > lens * mobileLensRatio && mid < lens);
-    for (const p of [0, 0.25, 0.5, 0.75, 1]) {
-      const phone = motion(390, 844, p);
-      assert.equal(phone[3], motion(844, 390, p)[3]);
-      assert.equal(phone[1], motion(1440, 900, p)[1]);
-      if (p === 0 || p === 1) assert.equal(phone[3], 0);
+    for (const [w, h, visibleHeight, peak] of [
+      [1440, 900, 900, lens], [1024, 768, 768, lens],
+      [390, 844, 844, lensMobile], [844, 390, 390, lensMobile],
+      [402, 1098, 714, lensMobile], [874, 602, 402, lensMobile],
+    ]) {
+      const motion = p => calculateTransitionScene(w, h, 'lens', p, { reverse, visibleHeight }).motion;
+      assert.equal(motion(0.5)[3], peak);
+      for (let i = 0; i <= 100; i++) {
+        const p = i / 100;
+        const current = motion(p);
+        const desktop = calculateTransitionScene(1440, 900, 'lens', p, { reverse }).motion;
+        assert.equal(current[3], desktop[3] * (peak / lens));
+        assert.equal(current[1], desktop[1]);
+        if (p === 0 || p === 1) assert.equal(current[3], 0);
+      }
+    }
+  }
+});
+
+test('optical settings and converge rim use the same CSS thickness at every size', () => {
+  for (const [w, h] of [...viewports, [402, 714], [714, 402], [600, 900]]) {
+    for (const mode of ['converge', 'lens']) {
+      const optics = opticsFor(calculateTransitionScene(w, h, mode, 0.5));
+      assert.deepEqual(optics, opticsFor(calculateTransitionScene(1440, 900, mode, 0.5)));
+      assert.equal(optics.thickness, 20);
+      const { view } = buildFlow(w, h, 0.42);
+      assert.equal(view.cover, Math.hypot(w/2,h/2) + optics.thickness + 1);
     }
   }
 });
 
 test('reverse lens moves immediately and rejoins the original curve halfway', () => {
-  const travel = (p, reverse) => scene(1440, 900, 'lens', p, { reverse }).motion[1];
+  const travel = (p, reverse) => calculateTransitionScene(1440, 900, 'lens', p, { reverse }).motion[1];
   assert.equal(Math.abs(travel(0, true)), 0);
   assert.ok(-travel(1 / 66, true) * 1440 > 10);
   for (let i = 1; i <= 100; i++) {
@@ -52,14 +59,14 @@ test('reverse lens moves immediately and rejoins the original curve halfway', ()
 
 test('breakup covers the viewport before release, including edges and corners', () => {
   for (const [w, h] of viewports) {
-    const { blobs } = scene(w, h, 'breakup', 0);
-    // Sample between the points used to construct the coverage radii.
+    const { blobs } = calculateTransitionScene(w, h, 'breakup', 0);
+    // 반경 계산에 쓰지 않은 지점에서도 빈틈이 없는지 확인한다.
     for (let j = 0; j <= 55; j++) {
       for (let i = 0; i <= 93; i++) {
         assert.ok(blobs.some(({ x, y, r }) => Math.hypot(x - w * i / 93, y - h * j / 55) <= r));
       }
     }
-    assert.equal(scene(w, h, 'breakup', 1).count, 0);
+    assert.equal(calculateTransitionScene(w, h, 'breakup', 1).count, 0);
   }
 });
 
@@ -100,85 +107,93 @@ test('seeking and reversing reproduce the same geometry across resizes', () => {
   for (const [w, h] of viewports) {
     for (const mode of ['converge', 'breakup']) {
       for (let i = 0; i <= 128; i++) {
-        const forward = scene(w, h, mode, i / 128, { seed: 0.75 });
-        const back = scene(w, h, mode, 1 - i / 128, { seed: 0.75, reverse: true });
+        const forward = calculateTransitionScene(w, h, mode, i / 128, { seed: 0.75 });
+        const back = calculateTransitionScene(w, h, mode, 1 - i / 128, { seed: 0.75, reverse: true });
         assert.deepEqual(forward.blobs, back.blobs);
         assert.equal(forward.circles.length, 64);
         assert.equal(forward.offsets.length, 2 * forward.count);
         assert.ok(forward.circles.every(Number.isFinite));
       }
     }
-    assert.ok(scene(w, h, 'converge', 1).blobs[0].r >= Math.hypot(w, h) / 2);
+    assert.ok(calculateTransitionScene(w, h, 'converge', 1).blobs[0].r >= Math.hypot(w, h) / 2);
   }
 });
 
-test('a mounted transition reuses its renderer across forward, cancelled and reverse runs', async t => {
-  const frames = new Map(), layers = new Set(), draws = [], backends = [];
-  let id = 0;
-  const ctx = {
-    setTransform() {}, fillRect() {}, clearRect() {}, save() {}, restore() {},
-    beginPath() {}, arc() {}, clip() {}, drawImage(image) { draws.push(image); },
+test('site navigation reuses targets, retains interrupted frames, and swaps converge inputs on return', () => {
+  const width = 900, height = 600;
+  const graph = new RenderGraph();
+  const created = [], released = [];
+  const targets = new TargetPool(() => {
+    const target = {};
+    created.push(target);
+    return target;
+  }, target => released.push(target));
+  targets.resize(width, height);
+
+  let presented;
+  const draws = [];
+  const renderer = {
+    transition(plain, ink, output, motion, dpr) {
+      const textures = [plain, ink, output].map(slot => targets.get(slot));
+      assert.equal(new Set(textures).size, 3);
+      draws.push({ textures, motion, dpr });
+    },
+    composite(slot) { presented = targets.get(slot); },
   };
-  const host = { append(node) { layers.add(node); } };
-  const globals = {
-    document: { createElement: () => ({
-      setAttribute() {}, style: {}, clientWidth: 900, clientHeight: 600, getContext: () => ctx,
-      after: host.append, append() {}, remove() { layers.delete(this); },
-    }) },
-    window: { devicePixelRatio: 3, addEventListener() {}, removeEventListener() {} },
-    ResizeObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame(cb) { frames.set(++id, cb); return id; },
-    cancelAnimationFrame(key) { frames.delete(key); },
-  };
-  Object.assign(globalThis, globals);
-  t.after(() => { for (const key of Object.keys(globals)) delete globalThis[key]; });
-  function advance(now) {
-    assert.equal(frames.size, 1);
-    const [key, cb] = frames.entries().next().value;
-    frames.delete(key);
-    cb(now);
+  graph.present(renderer, [], 2);
+  const original = presented;
+  const away = resolveTransition('/', '/about');
+  const home = resolveTransition('/about', '/');
+  assert.deepEqual(away, { mode: 'converge', reverse: false });
+  assert.deepEqual(home, { mode: 'converge', reverse: true });
+  const motion = (direction, progress) => calculateTransitionScene(width, height,
+    direction.mode ?? 'lens', progress, { reverse: direction.reverse, seed: 0.75 });
+
+  graph.freeze();
+  graph.present(renderer, [], 2, motion(away, 0.75));
+  const [plain, incoming, mixed] = draws[0].textures;
+  assert.equal(plain, original);
+  assert.equal(presented, mixed);
+  assert.equal(draws[0].dpr, 2);
+
+  graph.freeze();
+  graph.present(renderer, [], 2, undefined, true);
+  assert.equal(presented, mixed);
+  assert.equal(draws.length, 1);
+  graph.present(renderer, [], 2);
+  assert.equal(presented, targets.get(graph.next));
+  assert.equal(draws.length, 1);
+
+  graph.freeze();
+  graph.present(renderer, [], 2, motion(home, 0.25));
+  assert.deepEqual(draws[1].textures, [targets.get(graph.next), targets.get(graph.previous),
+    targets.get(graph.mixed)]);
+  assert.deepEqual(draws[1].motion.blobs, draws[0].motion.blobs);
+
+  for (const direction of [resolveTransition('/about', '/works', 1), resolveTransition('/works', '/about', -1)]) {
+    graph.freeze();
+    graph.present(renderer, [], 2, motion(direction, 0.5));
+    const draw = draws.at(-1);
+    assert.deepEqual(draw.textures.slice(0, 2), [targets.get(graph.previous), targets.get(graph.next)]);
+    assert.equal(draw.motion.motion[1], direction.reverse ? -0.5 : 0.5);
   }
-  const renderer = createTransition(host, {
-    backend: 'CSS', onBackend: name => backends.push(name), paint() {},
-  });
-  await Promise.resolve();
-  assert.deepEqual(backends, ['…', 'CSS']);
-  assert.equal(frames.size, 0);
-  const original = [...layers];
-  const outgoing = { width: 1800, height: 1200 }, incoming = { ...outgoing };
-  const painted = [], errors = [];
-  const backdrop = { ...outgoing };
-  const run = {
-    grid: false, duration: 100, pages: { incoming, outgoing, backdrop },
-    paint: (_, next) => painted.push(next), onError: error => errors.push(error),
-  };
-  renderer.play('converge', run);
-  advance(0);
-  advance(100);
-  assert.equal(draws[0], backdrop);
-  assert.equal(draws.filter(image => image === backdrop).length, 1);
-  assert.ok(draws.includes(incoming));
-  assert.equal(frames.size, 0);
-  renderer.play('converge', run);
-  renderer.stop();
-  assert.equal(frames.size, 0);
-  renderer.play('converge', { ...run, reverse: true });
-  advance(200);
-  assert.equal(draws.filter(image => image === backdrop).length, 2);
-  assert.ok(draws.includes(outgoing));
-  assert.deepEqual(errors, []);
-  assert.deepEqual(painted, [false, true]);
-  for (const reverse of [false, true]) {
-    draws.length = painted.length = 0;
-    renderer.play('lens', { ...run, reverse });
-    advance(300);
-    assert.equal(draws[0], backdrop);
-    assert.deepEqual(painted, [true, false]);
-    assert.equal(scene(900, 600, "lens", 0.5, { reverse }).motion[1], reverse ? -0.5 : 0.5);
-    assert.deepEqual(errors, []);
-  }
-  assert.ok(original.every(layer => layers.has(layer)));
-  renderer.destroy();
-  assert.equal(layers.size, 0);
-  assert.equal(frames.size, 0);
+  assert.deepEqual(created, [plain, incoming, mixed]);
+  assert.deepEqual(released, []);
+  targets.dispose();
+  assert.deepEqual(released, created);
+});
+
+test('frame collapse sends a centered shrinking rounded rectangle to the GPU', () => {
+  const width = 900, height = 600;
+  const frame = p => calculateTransitionScene(width, height, 'collapse', p, { collapseStyle: 'frame' });
+  const { motion: [shape, side, aspect, corner], circles } = frame(0.5);
+  assert.equal(shape, 7);
+  assert.equal(aspect, width / height);
+  assert.ok(side > 0 && side < 1);
+  assert.ok(corner > 0);
+  assert.deepEqual(circles.slice(0, 2), [aspect / 2, 0.5]);
+  assert.ok(Math.abs(circles[2] - (side / 2 + corner)) < 1e-12);
+  assert.ok(circles[3] > 0.94 && circles[3] < 1);
+  assert.equal(frame(0).motion[3], 0);
+  assert.equal(frame(1).count, 0);
 });

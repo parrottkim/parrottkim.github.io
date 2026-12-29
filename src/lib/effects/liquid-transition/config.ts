@@ -1,7 +1,15 @@
-import type { TransitionMode } from "./modes.js";
+export type CollapseStyle = "circle" | "frame";
+export type Backend = "Auto" | "WebGPU" | "WebGL2" | "HTML";
+
+export interface TransitionSettings {
+  mode?: TransitionMode;
+  collapseStyle?: CollapseStyle;
+  backend?: Backend;
+  duration?: number;
+}
 
 // 밀리초 단위. 컴포넌트에 duration을 전달하면 해당 값이 우선합니다.
-export const durations: Record<TransitionMode, number> = {
+export const durations = {
   collapse: 1550,
   breakup: 1350,
   wipe: 1050,
@@ -13,12 +21,13 @@ export const durations: Record<TransitionMode, number> = {
   dissolve: 1450,
 };
 
-// 마지막 렌더링에서 실제 페이지로 넘어가는 시간(ms)
-export const handoffMs = 90;
+export type TransitionMode = keyof typeof durations;
+
+// 내비게이션이 다음 페이지 상태로 바뀌는 시점 (전환 진행률 기준)
+export const destinationReveal = { leavingHome: 0.7, normal: 0.08 };
 
 // 진행률은 0에서 시작해 1에서 끝납니다.
 export const easing = {
-  timeline: (t: number) => t,
   // 역방향 렌즈의 초기 속도. 중간 지점에서 기존 이동 곡선에 합류합니다.
   lensReverseStart: 0.65,
   travel: (t: number) => t * t * (3 - 2 * t),
@@ -37,7 +46,7 @@ export const radius = {
 };
 
 // 전환 끝에 남는 콘텐츠 크기 (1이면 원래 크기)
-export const scale = { circle: 1, frame: 0.94, stack: 0.985 };
+export const scale = { circle: 1, frame: 0.94 };
 
 export const droplets = {
   // 총 방울 수, 화면 짧은 변 대비 반경, 중심을 향하는 경로의 휘어짐
@@ -85,10 +94,10 @@ export const glass = {
     index: 1.4,
     distance: 0.05,
     lens: 0.3, // 렌즈 왜곡 0~0.5
-    mobileLensRatio: 0.45, // 화면의 짧은 변이 480px 이하일 때 적용할 비율
+    lensMobile: 0.075,
   },
   dispersion: 7,
   reflection: { fresnel: 0.2, glare: 0.9 },
   roughness: 0.2, // 0~1, 높을수록 하이라이트가 넓고 약해집니다.
-  thickness: { px: 20, maxRatio: 0.035 },
+  thickness: { px: 20 },
 };

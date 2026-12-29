@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSkyCycle } from "../src/lib/components/sections/hero/sky-cycle.ts";
+import { createSkyCycle } from "../src/lib/hero/sky-cycle.ts";
 
 test("Dawn and Moonrise start at their endpoints and reverse from the visible phase", () => {
   for (const dark of [true, false]) {

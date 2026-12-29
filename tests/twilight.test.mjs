@@ -11,7 +11,7 @@ const hooks = registerHooks({
     return next(id);
   },
 });
-const { createSky } = await import("../src/lib/components/sections/hero/sky.ts");
+const { createSky } = await import("../src/lib/hero/sky.ts");
 hooks.deregister();
 
 test("sky and terrain use separate lighting stages on the same reversible clock", () => {

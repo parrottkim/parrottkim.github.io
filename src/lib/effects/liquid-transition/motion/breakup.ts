@@ -1,9 +1,14 @@
-import { droplets, easing } from '../config.js';
+import { droplets, easing } from "../config.ts";
 
 const { rows, columns, size } = droplets.breakup;
-if (!Number.isInteger(rows) || !Number.isInteger(columns) ||
-    rows < 1 || columns < 1 || rows * columns > 16) {
-  throw new RangeError('Breakup requires 1–16 droplets');
+if (
+  !Number.isInteger(rows) ||
+  !Number.isInteger(columns) ||
+  rows < 1 ||
+  columns < 1 ||
+  rows * columns > 16
+) {
+  throw new RangeError("Breakup requires 1–16 droplets");
 }
 
 const grid = Array.from({ length: rows * columns }, (_, index) => {
@@ -16,18 +21,21 @@ const grid = Array.from({ length: rows * columns }, (_, index) => {
   };
 });
 
-// Assign each sample, including the viewport edges, to its nearest center.
-// One sample diagonal of padding covers the gaps between samples.
+// 화면 경계의 샘플도 가장 가까운 중심에 배정하고 대각선 길이만큼 틈을 덮는다.
 function coverage(width: number, height: number) {
   const centers = grid.map(({ x, y, order }) => ({
-    x: x * width, y: y * height, order, radius: 0,
+    x: x * width,
+    y: y * height,
+    order,
+    radius: 0,
   }));
-  const stepsX = 40, stepsY = 24;
+  const stepsX = 40;
+  const stepsY = 24;
   const padding = Math.hypot(width / stepsX, height / stepsY);
   for (let row = 0; row <= stepsY; row++) {
-    const y = row * height / stepsY;
+    const y = (row * height) / stepsY;
     for (let col = 0; col <= stepsX; col++) {
-      const x = col * width / stepsX;
+      const x = (col * width) / stepsX;
       let nearest = centers[0];
       let distance = Infinity;
       for (const center of centers) {
@@ -49,10 +57,14 @@ function coverage(width: number, height: number) {
 let layout: ReturnType<typeof coverage> | undefined;
 
 export function breakup(
-  width: number, height: number, progress: number,
+  width: number,
+  height: number,
+  progress: number,
   add: (x: number, y: number, radius: number, dx: number, dy: number) => void,
 ) {
-  if (layout?.width !== width || layout.height !== height) layout = coverage(width, height);
+  if (layout?.width !== width || layout.height !== height) {
+    layout = coverage(width, height);
+  }
   const shortSide = Math.min(width, height);
   for (const center of layout.centers) {
     const age = Math.max(0, Math.min(1, (progress - 0.35 * center.order) / 0.65));

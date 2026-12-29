@@ -1,0 +1,144 @@
+import type { Preload } from "#lib/bootstrap/preload.ts";
+import { createLandscape } from "#lib/hero/landscape.ts";
+import type { Backend, Target, SceneBatch } from "../backends/types.ts";
+import type { RenderSize } from "../viewport.ts";
+import { MaterialTheme } from "../materials/theme.ts";
+import { surfaceParams } from "../materials/params.ts";
+import { layoutImages } from "./images.ts";
+import { GlyphAtlas } from "./text.ts";
+
+type SceneFrame = RenderSize & {
+  now: number;
+  deltaTime: number;
+  reduced: boolean;
+};
+
+// 풍경은 재방문에 대비해 유지하고 홈 밖에서는 갱신하지 않는다.
+export class PageScene {
+  readonly theme = new MaterialTheme();
+  private active: Element | null = null;
+  private landscape?: ReturnType<typeof createLandscape>;
+  private atlas = new GlyphAtlas();
+  private batch?: SceneBatch;
+  private batchScrollTop = 0;
+  private dirty = true;
+  private state: "waiting" | "moving" | "idle" = "waiting";
+  private backend: Backend;
+  private preload: Preload;
+  private schedule: () => void;
+  private isRevealed: () => boolean;
+
+  constructor(backend: Backend, preload: Preload, schedule: () => void, isRevealed: () => boolean) {
+    this.backend = backend;
+    this.preload = preload;
+    this.schedule = schedule;
+    this.isRevealed = isRevealed;
+  }
+
+  deactivate() {
+    this.active = null;
+    this.reflow();
+  }
+
+  fontsChanged() {
+    this.atlas.clear();
+    this.reflow();
+  }
+
+  redraw() {
+    this.dirty = true;
+  }
+
+  reflow() {
+    this.batch = undefined;
+    this.dirty = true;
+  }
+
+  private updateLandscape = () => {
+    if (!this.active?.querySelector("[data-ring]")) return;
+    this.dirty = true;
+    this.schedule();
+  };
+
+  render(root: Element, target: Target, frame: SceneFrame) {
+    if (root !== this.active) {
+      this.active = root;
+      this.reflow();
+    }
+    if (!this.dirty) return this.state;
+
+    if (!this.isRevealed()) {
+      const images = root.querySelectorAll<HTMLImageElement>("img[data-scene-image]");
+      if (
+        document.fonts.status === "loading" ||
+        Array.from(images).some((image) => !image.complete)
+      ) {
+        this.dirty = false;
+        return (this.state = "waiting");
+      }
+    }
+
+    const { now, deltaTime, reduced, extra } = frame;
+    const ring = root.querySelector("[data-ring]");
+    let sky: number | undefined;
+    this.state = "idle";
+    if (ring) {
+      this.landscape ??= createLandscape(
+        this.backend.landscape(),
+        this.backend.canvas,
+        this.preload,
+        this.updateLandscape,
+        this.isRevealed,
+      );
+      this.state = this.landscape.draw(now, deltaTime, ring, extra);
+      sky = this.landscape.night;
+    }
+
+    const inkChanged = this.theme.advance(deltaTime, reduced, sky);
+    if (inkChanged && this.batch) {
+      this.batch.vertices = this.atlas.recolor(this.batch.vertices);
+    }
+
+    if (this.state === "waiting") {
+      this.dirty = false;
+      return this.state;
+    }
+
+    if (sky === undefined && this.theme.moving) {
+      this.state = "moving";
+    }
+    this.dirty = this.state === "moving";
+
+    const scrollTop = root.closest("[data-scrollport]")?.scrollTop ?? 0;
+    if (!this.batch) {
+      this.batchScrollTop = scrollTop;
+      const { images, vertices } = layoutImages(root, frame);
+      this.batch = {
+        images,
+        atlas: this.atlas,
+        vertices: this.atlas.layout(root, frame, vertices),
+      };
+    }
+
+    // 스크롤 중에는 기존 글자와 이미지 좌표를 그대로 쓰고 이동량만 GPU에 전달한다.
+    const pass = ring ? "landscape" : "grid";
+    const params = surfaceParams(
+      root,
+      frame,
+      pass,
+      this.theme.night,
+      scrollTop - this.batchScrollTop,
+    );
+    this.backend.scene(target, params, this.batch);
+    return this.state;
+  }
+
+  dispose() {
+    this.deactivate();
+    this.theme.clear();
+    const landscape = this.landscape;
+    this.landscape = undefined;
+    landscape?.dispose();
+    this.atlas.image.width = this.atlas.image.height = 0;
+  }
+}

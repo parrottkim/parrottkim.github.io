@@ -1,19 +1,23 @@
+import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { createContext, onMount } from "svelte";
-import { createI18n } from "./i18n.ts";
-import { browserLocale, localizedPath, pathLocale, type Locale } from "./locale.ts";
+import { navigationRoute, type NavigationHref } from "./navigation.ts";
+import { messages, browserLocale, pathLocale, type Locale } from "./locale.ts";
 
 const [getLanguage, setLanguage] = createContext<ReturnType<typeof createLanguage>>();
 export { getLanguage };
 
 function createLanguage() {
-  const i18n = createI18n();
   let system = $state<Locale>("ko");
-  const explicit = $derived(pathLocale(page.url.pathname));
+  const root = $derived(
+    new URL(resolve(navigationRoute("/"), {}), page.url.href).pathname.replace(/\/$/, ""),
+  );
+  const pathname = (url: Pick<URL, "pathname"> = page.url) =>
+    url.pathname.slice(root.length) || "/";
+  const explicit = $derived(pathLocale(pathname()));
   const locale = $derived(explicit ?? system);
-  const t = $derived(i18n.getFixedT(locale));
 
-  // Match prerendered HTML until hydration finishes. Explicit links keep their locale.
+  // 명시된 언어가 없으면 하이드레이션 후에 브라우저 설정을 적용한다.
   onMount(() => {
     const detect = () => {
       system = browserLocale(navigator);
@@ -22,15 +26,26 @@ function createLanguage() {
     window.addEventListener("languagechange", detect);
     return () => window.removeEventListener("languagechange", detect);
   });
-  $effect(() => { document.documentElement.lang = locale; });
+  $effect(() => {
+    document.documentElement.lang = locale;
+  });
 
   return {
-    get locale() { return locale; },
-    get t() { return t; },
-    href(path: string) { return localizedPath(path, explicit); },
+    get locale() {
+      return locale;
+    },
+    get text() {
+      return messages[locale];
+    },
+    pathname,
+    href(path: NavigationHref) {
+      return resolve(navigationRoute(path), { lang: explicit });
+    },
   };
 }
 
 export function initializeLanguage() {
-  setLanguage(createLanguage());
+  const language = createLanguage();
+  setLanguage(language);
+  return language;
 }

@@ -5,21 +5,66 @@
   "imageAlt": "Liquid glass ring",
   "pages": {
     "home": {
-      "title": "Hyunjin Kim | Software Engineer",
+      "title": "Software Engineer | Hyunjin Kim",
       "description": "Explore software engineer Hyunjin Kim’s portfolio, projects and approach to solving problems from a user’s perspective."
     },
     "about": {
       "title": "About | Hyunjin Kim",
       "description": "How software engineer Hyunjin Kim approaches complex problems and refines the details of a service for the people who use it.",
-      "body": "Hi, I’m Hyunjin Kim. I believe good software starts with understanding the people who use it. I like to look at problems from their perspective and find clear, intuitive ways to organize complex ideas. I pay attention to the small details that make a service easy for everyone to use."
+      "about": {
+        "heading": "ABOUT",
+        "body": "Hi, I’m Hyunjin Kim. I approach problems from the user’s perspective and seek clear, intuitive solutions to complexity. I care about the details that make software easy for everyone to use."
+      },
+      "experience": {
+        "heading": "EXPERIENCE",
+        "items": {
+          "dan-tech-2024": {
+            "role": "Software Engineer",
+            "company": "Dan-tech"
+          },
+          "safejibsa": {
+            "role": "Frontend Developer",
+            "company": "Safejibsa"
+          },
+          "humilylab": {
+            "role": "Frontend Developer",
+            "company": "Humilylab"
+          },
+          "dan-tech-2020": {
+            "role": "Software Engineer",
+            "company": "Dan-tech"
+          }
+        }
+      },
+      "interests": {
+        "heading": "INTERESTS",
+        "items": {
+          "music": {
+            "interest": "Music",
+            "description": "I slow down with a favorite record."
+          },
+          "swimming": {
+            "interest": "Swimming",
+            "description": "In the water, I focus on my breath and each stroke."
+          },
+          "gaming": {
+            "interest": "Gaming",
+            "description": "I love exploring unfamiliar worlds in games."
+          }
+        }
+      }
     },
     "works": {
       "title": "Projects | Hyunjin Kim",
-      "description": "Software projects and development work by Hyunjin Kim."
+      "description": "Software projects and development work by Hyunjin Kim.",
+      "heading": "Works",
+      "body": "Converge — Incoming Page"
     },
     "contact": {
       "title": "Contact | Hyunjin Kim",
-      "description": "Contact information for project inquiries and collaborations with software engineer Hyunjin Kim."
+      "description": "Contact information for project inquiries and collaborations with software engineer Hyunjin Kim.",
+      "heading": "Contact",
+      "body": "Converge — Incoming Page"
     }
   }
 }
