@@ -23,7 +23,8 @@ export function createLandscape(
   const useMobileTerrain = compactScreen || renderer.capabilities.maxTextureSize < 8192;
 
   const playIntro = !isRevealed();
-  let introStart = 0;
+  let introStart: number | undefined;
+  let logoRect: DOMRectReadOnly | undefined;
   let ready = false;
   let disposed = false;
   let error = "";
@@ -167,11 +168,13 @@ export function createLandscape(
 
   function updateCamera(now: number, motion: boolean) {
     camera.position.copy(valley);
-    if (isRevealed() && !introStart) {
+    if (isRevealed() && introStart === undefined) {
       introStart = now;
+      if (logoRect && !document.querySelector("#initial-loader[data-ring-intro]"))
+        logoRect = undefined;
     }
     if (motion && playIntro) {
-      const elapsed = introStart ? now - introStart : 0;
+      const elapsed = now - (introStart ?? now);
       const remaining = Math.max(0, 1 - elapsed / introDuration) ** 3;
       camera.position.z -= 3 * remaining;
       camera.position.y += remaining;
@@ -193,6 +196,9 @@ export function createLandscape(
   let lastHeight = 0;
   let lastExtra = 0;
   return {
+    get introProgress() {
+      return ring.ready ? ring.introProgress : undefined;
+    },
     get night() {
       return sky.progress;
     },
@@ -205,6 +211,16 @@ export function createLandscape(
       const { clientWidth, clientHeight } = viewport;
       if (clientWidth !== lastWidth || clientHeight !== lastHeight || extra !== lastExtra) {
         resize(clientWidth, clientHeight, extra);
+        if (logoRect && isRevealed()) {
+          const rect = host.getBoundingClientRect();
+          const { width, height } = logoRect;
+          logoRect = new DOMRect(
+            rect.left + (rect.width - width) / 2,
+            rect.top + (rect.height - height) / 2,
+            width,
+            height,
+          );
+        }
         lastWidth = clientWidth;
         lastHeight = clientHeight;
         lastExtra = extra;
@@ -225,12 +241,43 @@ export function createLandscape(
       fallback.intensity = scene.environment ? 0 : 1;
       renderer.render(scene, camera);
 
-      // The page compositor still waits for the ring after landscape preparation.
-      const ringReady = ring.render(host, viewport, renderer, smoothedPointer, night);
+      if (!motion) logoRect = undefined;
+      else if (playIntro && introStart === undefined && ring.ready) {
+        const logo = document.querySelector<SVGSVGElement>(
+          "#initial-loader:not([hidden]) svg.logo",
+        );
+        const matrix = logo?.getScreenCTM();
+        logoRect = undefined;
+        if (logo && matrix) {
+          // Nested SVG bounds cover the path, not its full viewBox.
+          const { x, y, width, height } = logo.viewBox.baseVal;
+          const start = new DOMPoint(x, y).matrixTransform(matrix);
+          const end = new DOMPoint(x + width, y + height).matrixTransform(matrix);
+          if (end.x > start.x && end.y > start.y) {
+            logoRect = new DOMRect(start.x, start.y, end.x - start.x, end.y - start.y);
+          }
+          const css = getComputedStyle(logo);
+          ring.ink.setStyle(css.color).convertLinearToSRGB();
+          ring.background
+            .setStyle(css.getPropertyValue("--background").trim())
+            .convertLinearToSRGB();
+        }
+      }
+      const elapsed = now - (introStart ?? now);
+      const ringReady = ring.render(
+        host,
+        viewport,
+        renderer,
+        smoothedPointer,
+        night,
+        logoRect,
+        elapsed,
+      );
       if (!ringReady) return "waiting";
       if (!motion) return "idle";
 
-      const introPlaying = playIntro && (!introStart || now - introStart < introDuration);
+      const introPlaying =
+        playIntro && (introStart === undefined || now - introStart < introDuration);
       const pointerMoving = smoothedPointer.distanceToSquared(pointer) > 1e-7;
       return introPlaying || pointerMoving || sky.animating ? "moving" : "idle";
     },

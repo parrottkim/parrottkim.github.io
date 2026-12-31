@@ -38,36 +38,14 @@ const interestURLs = interests.map(({ path }) => `/portfolio/${path}`);
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-for (const first of ["page", "renderer"]) {
-  test(`startup waits for both page and composite (${first} first)`, async (t) => {
-    const fonts = Promise.withResolvers();
-    const presented = Promise.withResolvers();
-    browser(t, fonts.promise);
-    const preload = createPreload();
-    const progress = [];
-    if (first === "renderer") presented.resolve();
-    const ready = preload.preparePage(presented.promise, (value) => progress.push(value));
-    if (first === "page") fonts.resolve();
-    await settle();
-    assert.deepEqual(progress, [20, 40, 60, 80]);
-    if (first === "page") presented.resolve();
-    else fonts.resolve();
-    assert.equal(await ready, true);
-    assert.deepEqual(progress, [20, 40, 60, 80, 100]);
-    preload.dispose();
-  });
-}
-
-test("layout disposal suppresses late progress and readiness", async (t) => {
+test("layout disposal suppresses late progress", async (t) => {
   const fonts = Promise.withResolvers();
-  const presented = Promise.withResolvers();
   browser(t, fonts.promise);
   const preload = createPreload();
-  const ready = preload.preparePage(presented.promise, () => assert.fail("late progress"));
+  const ready = preload.preparePage(() => assert.fail("late progress"));
   preload.dispose();
-  presented.resolve();
   fonts.resolve();
-  assert.equal(await ready, false);
+  await ready;
   await assert.rejects(preload.decodeImage("/photo.jpg"), /disposed/);
   assert.throws(() => preload.leaseHero(false), /disposed/);
 });
@@ -97,11 +75,11 @@ test("startup decodes every interest once when no photos are in the document", a
   const decode = t.mock.fn(async () => {});
   globalThis.Image = class { decode = decode; };
   const preload = createPreload();
-  const ready = preload.preparePage(Promise.resolve(), () => {});
+  const ready = preload.preparePage(() => {});
   await Promise.all(interestURLs.map((url) => preload.decodeImage(url)));
   assert.deepEqual(decode.mock.calls.map(({ this: image }) => new URL(image.src).pathname),
     interestURLs);
-  assert.equal(await ready, true);
+  await ready;
   preload.dispose();
 });
 
@@ -124,9 +102,9 @@ test("HTML fallback waits for fonts and eagerly decodes interests, reusing the d
   t.mock.method(HDRLoader.prototype, "loadAsync", () => assert.fail("HDR without Hero"));
   document.images.push(photo, broken, lazy);
   const progress = [];
-  const ready = preload.preparePage(Promise.resolve(), (value) => progress.push(value));
+  const ready = preload.preparePage((value) => progress.push(value));
   await settle();
-  assert.ok(progress.at(-1) < 100);
+  assert.deepEqual(progress, [20, 40, 60, 80]);
   assert.equal(await preload.decodeImage(photo.src), photo);
   assert.equal(photo.decode.mock.callCount(), 1);
   assert.deepEqual(decode.mock.calls.map(({ this: image }) => new URL(image.src).pathname),
@@ -136,8 +114,8 @@ test("HTML fallback waits for fonts and eagerly decodes interests, reusing the d
   assert.equal(lazy.decode.mock.callCount(), 0);
   assert.equal(warning.mock.callCount(), 1);
   fonts.resolve();
-  assert.equal(await ready, true);
-  assert.equal(progress.at(-1), 100);
+  await ready;
+  assert.deepEqual(progress, [20, 40, 60, 80, 100]);
   preload.dispose();
 });
 
@@ -175,15 +153,10 @@ test("cached page resources settle without being decoded again", async (t) => {
   const decode = t.mock.fn(async () => {});
   globalThis.Image = class { decode = decode; };
   await Promise.all(interestURLs.map((url) => preload.decodeImage(url)));
-  const presented = Promise.withResolvers();
   const progress = [];
-  const ready = preload.preparePage(presented.promise, (value) => progress.push(value));
-  await settle();
-  assert.deepEqual(progress, [20, 40, 60, 80]);
+  await preload.preparePage((value) => progress.push(value));
+  assert.deepEqual(progress, [25, 50, 75, 100]);
   assert.equal(decode.mock.callCount(), 3);
-  presented.resolve();
-  assert.equal(await ready, true);
-  assert.equal(progress.at(-1), 100);
   preload.dispose();
 });
 

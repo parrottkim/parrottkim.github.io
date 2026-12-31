@@ -1,17 +1,15 @@
 <script lang="ts">
   import Logo from "#lib/components/Logo.svelte";
-  import { untrack } from "svelte";
+  import { flushSync, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
 
   let {
     progress,
-    ready,
     mounted,
     oncomplete,
   }: {
     progress: number;
-    ready: boolean;
     mounted: boolean;
     oncomplete: () => void;
   } = $props();
@@ -20,8 +18,8 @@
   const percent = $derived(Math.floor(displayedProgress));
 
   $effect(() => {
-    const complete = ready;
-    const target = complete ? 100 : Math.min(progress, 99);
+    const target = progress;
+    const complete = target === 100;
     if (prefersReducedMotion.current) {
       displayedProgress = target;
       if (complete) {
@@ -32,7 +30,6 @@
     if (!target) return;
 
     let lastTime = performance.now();
-    let completionTimeout: ReturnType<typeof setTimeout>;
 
     function advance(now: number) {
       // GPU 초기화 후에도 한 프레임에 최대 5%p씩만 진행한다.
@@ -41,22 +38,26 @@
       const remaining = target - displayedProgress;
       const speed = Math.min(0.15625, 0.035 + remaining / 120);
       displayedProgress = Math.min(target, displayedProgress + speed * deltaTime);
+
       if (displayedProgress < target) {
         frame = requestAnimationFrame(advance);
       } else if (complete) {
-        completionTimeout = setTimeout(oncomplete, 100);
+        flushSync();
+        oncomplete();
       }
     }
+
     let frame = requestAnimationFrame(advance);
+
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(completionTimeout);
     };
   });
 
-  // 장면이 준비되면 링부터 사라진다.
   function reveal(node: HTMLElement) {
     node.dataset.revealing = "";
+
+    if (node.hasAttribute("data-ring-intro")) return { duration: 140 };
     return {
       duration: prefersReducedMotion.current ? 0 : 560,
       easing: cubicInOut,
@@ -101,9 +102,24 @@
   .loader {
     position: absolute;
     inset: 0;
-    z-index: 10001;
-    background: var(--background);
+    z-index: 4;
     color: var(--foreground);
+  }
+
+  .loader::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--background);
+  }
+
+  .loader:global([data-ring-intro]) {
+    pointer-events: none;
+  }
+
+  .loader:global([data-ring-intro])::before,
+  .loader:global([data-ring-intro]) :global(svg.logo) {
+    opacity: 0;
   }
 
   @media (pointer: coarse) {
@@ -116,16 +132,19 @@
   .loader-content {
     position: fixed;
     inset: 0;
-    height: 100dvh;
-    display: flex;
-    justify-content: center;
-    flex-direction: column;
-    align-items: center;
-    gap: 1rem;
+    display: grid;
+    place-items: center;
+  }
+
+  .loader-content > span {
+    position: absolute;
+    inset-inline: 0;
+    bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .loader:global([data-revealing]) svg {
+    .loader:global([data-revealing]:not([data-ring-intro])) svg {
       transform: scale(1.24);
       opacity: 0;
       transition:
@@ -133,12 +152,17 @@
         opacity 300ms 90ms;
     }
 
-    .loader:global([data-revealing]) span {
+    .loader:global([data-revealing]:not([data-ring-intro])) span {
       opacity: 0;
       transform: translateY(4px);
       transition:
         opacity 180ms,
         transform 240ms;
+    }
+
+    .loader:global([data-ring-intro]) :is(circle, span) {
+      opacity: 0;
+      transition: opacity 140ms;
     }
   }
 

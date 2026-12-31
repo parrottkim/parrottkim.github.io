@@ -74,6 +74,7 @@ export function createPageRenderer(
 
   function unpaint() {
     stopMotion();
+    delete content.dataset.ringReady;
     content.removeAttribute("data-painted");
     host.style.visibility = "hidden";
   }
@@ -127,6 +128,7 @@ export function createPageRenderer(
       current.lost = true;
       releaseResources(current);
     } else {
+      listeners.abort();
       releaseAttempt();
     }
   }
@@ -290,8 +292,12 @@ export function createPageRenderer(
         "controls",
         scene.theme.night,
       );
+      scene.revealLenses(controls);
       graph.present(backend, controls, dpr, motion, waiting);
       if (attempt !== current || current.lost) return;
+
+      if (!waiting && !navigation && scene.ringReady) content.dataset.ringReady = "";
+      else delete content.dataset.ringReady;
 
       if (!content.hasAttribute("data-painted")) {
         host.style.visibility = "visible";

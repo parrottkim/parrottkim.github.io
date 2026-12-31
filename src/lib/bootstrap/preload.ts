@@ -35,9 +35,9 @@ export function createPreload() {
     });
   }
 
-  async function preparePage(presented: Promise<void>, onProgress: (percent: number) => void) {
-    if (disposed) return false;
-    const requests = new Set<Promise<unknown>>([document.fonts.ready, presented]);
+  async function preparePage(onProgress: (percent: number) => void) {
+    if (disposed) return;
+    const requests = new Set<Promise<unknown>>([document.fonts.ready]);
     const photos = interests.map(({ path }) => new URL(asset(path), document.baseURI).href);
     for (const image of document.images) {
       const source = image.currentSrc || image.src;
@@ -63,7 +63,6 @@ export function createPreload() {
         if (!disposed) onProgress((++settled / requests.size) * 100);
       }),
     );
-    return !disposed;
   }
 
   function leaseHero(compact: boolean) {

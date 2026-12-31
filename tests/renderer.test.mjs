@@ -108,7 +108,10 @@ globalThis[rendererMocks] = {
   webgl: (...args) => globalThis[rendererMocks].startGL(...args),
   createLandscape: () => ({
     night: 0,
-    draw(_now, _delta, ring) { return ring.waiting ? "waiting" : "idle"; },
+    draw(_now, _delta, ring) {
+      this.introProgress = ring.introProgress;
+      return ring.waiting ? "waiting" : "idle";
+    },
     dispose() {},
   }),
 };
@@ -139,7 +142,7 @@ function rendererFixture(t, preference, { gpu = true } = {}) {
   };
   const window = Object.assign(new EventTarget(), { devicePixelRatio: 1 });
   const document = Object.assign(new EventTarget(), {
-    hidden: false, fonts: new EventTarget(),
+    hidden: false, fonts: Object.assign(new EventTarget(), { status: "loaded" }),
     documentElement: { dataset: {}, style: { removeProperty() {} }, querySelectorAll: () => [] },
     querySelectorAll: () => [],
     createRange: () => ({ detach() {} }),
@@ -196,12 +199,12 @@ function rendererFixture(t, preference, { gpu = true } = {}) {
       page = Object.assign(route, {
         closest: () => scrollport,
         querySelectorAll: () => [],
-        querySelector: () => route.waiting ? route : null,
+        querySelector: () => route.waiting || route.ring ? route : null,
       });
     },
     get canvas() { return canvas; }, get observers() { return observers; },
-    mount: () => createPageRenderer({ host, content }, () => ({ backend: preference, duration: 100 }), {},
-      (status) => paints.push(status), () => true),
+    mount: (revealed = true) => createPageRenderer({ host, content }, () => ({ backend: preference, duration: 100 }), {},
+      (status) => paints.push(status), () => revealed),
     frame(step = 17) {
       assert.ok(frame, "frame queued");
       const callback = frame;
@@ -213,6 +216,23 @@ function rendererFixture(t, preference, { gpu = true } = {}) {
   fixture.page = page;
   return fixture;
 }
+
+test("ring handoff requires a presented intro frame and clears on unpaint", (t) => {
+  const f = rendererFixture(t, "WebGL2");
+  f.page = { ring: true };
+  const renderer = f.mount(false);
+  f.frame();
+  assert.equal(f.content.dataset.ringReady, undefined);
+  f.page = { ring: true, introProgress: 0 };
+  f.window.dispatchEvent(new Event("resize"));
+  f.frame();
+  assert.equal(f.content.dataset.ringReady, "");
+  f.devices[0].error = Error("submit failed");
+  f.window.dispatchEvent(new Event("resize"));
+  f.frame();
+  assert.equal(f.content.dataset.ringReady, undefined);
+  renderer.dispose();
+});
 
 test("site tries WebGPU, handles render failure and context loss, then restores WebGL2", async (t) => {
   const f = rendererFixture(t, "Auto");
@@ -240,6 +260,7 @@ test("site tries WebGPU, handles render failure and context loss, then restores 
   const lost = new Event("webglcontextlost", { cancelable: true });
   lostCanvas.dispatchEvent(lost);
   assert.equal(lost.defaultPrevented, true);
+  assert.equal(f.observers, 3);
   assert.equal(gl.disposed, 1);
   assert.equal(f.paints.at(-1), "fallback");
   assert.equal(f.host.hidden, true);
@@ -313,6 +334,7 @@ test("backend selection, rejection fallback, and stale initialization", async (t
     assert.equal(f.paints.at(-1), "fallback");
     assert.equal(f.content.hasAttribute(), false);
     assert.equal(f.devices[0].disposed, 1);
+    assert.equal(f.observers, 0);
     badCanvas.dispatchEvent(new Event("webglcontextrestored"));
     assert.equal(f.devices.length, 1);
     renderer.dispose();

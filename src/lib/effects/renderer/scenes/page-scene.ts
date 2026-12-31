@@ -3,7 +3,7 @@ import { createLandscape } from "#lib/hero/landscape.ts";
 import type { Backend, Target, SceneBatch } from "../backends/types.ts";
 import type { RenderSize } from "../viewport.ts";
 import { MaterialTheme } from "../materials/theme.ts";
-import { surfaceParams } from "../materials/params.ts";
+import { surfaceParams, surfaceRows } from "../materials/params.ts";
 import { layoutImages } from "./images.ts";
 import { GlyphAtlas } from "./text.ts";
 
@@ -19,6 +19,7 @@ export class PageScene {
   private active: Element | null = null;
   private landscape?: ReturnType<typeof createLandscape>;
   private atlas = new GlyphAtlas();
+  private staticRasters = new Map<string, HTMLCanvasElement>();
   private batch?: SceneBatch;
   private batchScrollTop = 0;
   private dirty = true;
@@ -33,6 +34,22 @@ export class PageScene {
     this.preload = preload;
     this.schedule = schedule;
     this.isRevealed = isRevealed;
+  }
+
+  private introProgress?: number;
+
+  get ringReady() {
+    return !this.isRevealed() && this.introProgress === 0;
+  }
+
+  revealLenses(params: Float32Array) {
+    const progress = this.introProgress;
+    if (progress === undefined) return;
+    params[surfaceRows.tint * 4 + 3] *= progress;
+    for (let i = surfaceRows.firstRectangle * 4; i < params.length; i += 4) {
+      params[i + 2] *= progress;
+      params[i + 3] *= progress;
+    }
   }
 
   deactivate() {
@@ -94,6 +111,8 @@ export class PageScene {
       sky = this.landscape.night;
     }
 
+    this.introProgress = ring ? this.landscape?.introProgress : undefined;
+
     const inkChanged = this.theme.advance(deltaTime, reduced, sky);
     if (inkChanged && this.batch) {
       this.batch.vertices = this.atlas.recolor(this.batch.vertices);
@@ -112,7 +131,7 @@ export class PageScene {
     const scrollTop = root.closest("[data-scrollport]")?.scrollTop ?? 0;
     if (!this.batch) {
       this.batchScrollTop = scrollTop;
-      const { images, vertices } = layoutImages(root, frame);
+      const { images, vertices } = layoutImages(root, frame, this.staticRasters);
       this.batch = {
         images,
         atlas: this.atlas,
@@ -129,12 +148,27 @@ export class PageScene {
       this.theme.night,
       scrollTop - this.batchScrollTop,
     );
-    this.backend.scene(target, params, this.batch);
+    this.revealLenses(params);
+    let batch = this.batch;
+    if (this.introProgress !== undefined) {
+      // Home glyphs share the backdrop color at handoff.
+      const vertices = batch.vertices.slice();
+      for (let i = 4; i < vertices.length; i += 8) {
+        for (let channel = 0; channel < 3; channel++) {
+          const background = params[surfaceRows.background * 4 + channel];
+          vertices[i + channel] =
+            background + (vertices[i + channel] - background) * this.introProgress;
+        }
+      }
+      batch = { ...batch, vertices };
+    }
+    this.backend.scene(target, params, batch);
     return this.state;
   }
 
   dispose() {
     this.deactivate();
+    this.staticRasters.clear();
     this.theme.clear();
     const landscape = this.landscape;
     this.landscape = undefined;

@@ -11,8 +11,14 @@ import { createSky } from "../src/lib/hero/sky.ts";
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "#lib/assets/liquid-ring.svg?raw") {
-      const svg = readFileSync(new URL("../src/lib/assets/liquid-ring.svg", import.meta.url), "utf8");
-      return { url: "data:text/javascript," + encodeURIComponent(`export default ${JSON.stringify(svg)}`), shortCircuit: true };
+      const svg = readFileSync(
+        new URL("../src/lib/assets/liquid-ring.svg", import.meta.url),
+        "utf8",
+      );
+      return {
+        url: "data:text/javascript," + encodeURIComponent(`export default ${JSON.stringify(svg)}`),
+        shortCircuit: true,
+      };
     }
     if (specifier === "$app/paths")
       return {
@@ -24,11 +30,255 @@ const hooks = registerHooks({
 });
 const { createPreload } = await import("../src/lib/bootstrap/preload.ts");
 const { createLandscape } = await import("../src/lib/hero/landscape.ts");
+const { createRing, ringPose } = await import("../src/lib/hero/ring.ts");
 hooks.deregister();
+
+test("ring makes a single upright turn and settles facing forward", () => {
+  const pose = (ms) => ringPose(ms, 0.2);
+  assert.equal(pose(0).zoom, 0.2);
+  assert.equal(pose(0).glass, 0);
+  assert.ok(pose(310).glass > 0 && pose(310).glass < 1);
+  assert.equal(pose(880).glass, 1);
+  for (let ms = 10; ms <= 2200; ms += 10) {
+    const { yaw, zoom } = pose(ms);
+    assert.ok(ms <= 380 ? yaw === 0 : yaw > pose(ms - 10).yaw);
+    assert.ok(ms <= 1660 ? zoom > pose(ms - 10).zoom : zoom < pose(ms - 10).zoom);
+  }
+  assert.equal(pose(1290).yaw, Math.PI);
+  assert.equal(pose(2200).yaw, 2 * Math.PI);
+  assert.equal(pose(1660).zoom, 1.03);
+  assert.equal(pose(2200).zoom, 1);
+  assert.deepEqual(pose(2200), pose(2400));
+});
+
+test("ring has open center, rounded walls, depth and one framebuffer throughout intro", async (t) => {
+  const ring = createRing(() => {}, Promise.resolve({}));
+  assert.equal(ring.ready, false);
+  await settle();
+  assert.equal(ring.ready, true);
+  const logo = { left: 162.37, top: 181.11, width: 44.25, height: 44.125 };
+  const canvas = {
+    getBoundingClientRect: () => ({ left: -20, bottom: 430, width: 440, height: 460 }),
+  };
+  const sides = 96;
+  let backdrop, ringCamera, perspective, inverse;
+  assert.equal(ring.introProgress, undefined);
+  const viewport = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 400, width: 400, height: 400 }),
+  };
+  let mesh;
+  const frames = new Set();
+  const distances = [];
+  const renderer = {
+    autoClear: true,
+    getDrawingBufferSize: (size) => size.set(880, 897),
+    copyFramebufferToTexture: (frame) => frames.add(frame),
+    clearDepth: t.mock.fn(),
+    render(scene, camera) {
+      assert.equal(this.autoClear, false);
+      assert.equal(this.clearDepth.mock.callCount(), distances.length + 1);
+      assert.ok(camera.isPerspectiveCamera);
+      ringCamera = camera;
+      distances.push(camera.position.z);
+      [mesh, backdrop] = scene.children;
+      assert.ok(frames.size);
+      assert.ok(backdrop.renderOrder < mesh.renderOrder);
+      assert.equal(backdrop.material.uniforms.tint.value, ring.background);
+      const u = mesh.material.uniforms;
+      if (distances.length === 1) {
+        assert.equal(u.glassAmount.value, 0);
+        assert.equal(u.ink.value, ring.ink);
+        camera.updateMatrixWorld();
+        for (const z of [-0.24, 0, 0.24]) {
+          for (const sign of [-1, 1]) {
+            const point = new T.Vector3(sign, sign, z).project(camera);
+            const x = (point.x * u.scale.value.x + u.center.value.x + 1) * 220 - 20;
+            const y = 430 - (point.y * u.scale.value.y + u.center.value.y + 1) * 230;
+            assert.ok(Math.abs(x - logo.left - ((1 + sign) * logo.width) / 2) < 1e-9);
+            assert.ok(Math.abs(y - logo.top - ((1 - sign) * logo.height) / 2) < 1e-9);
+          }
+        }
+      }
+    },
+  };
+  for (const time of [0, 155, 310, 1100, 1660, 2200]) {
+    assert.ok(ring.render(viewport, canvas, renderer, new T.Vector2(), 0, logo, time));
+    assert.equal(mesh.rotation.x, 0);
+    assert.equal(mesh.rotation.z, 0);
+    assert.equal(mesh.rotation.y, time === 2200 ? 0 : ringPose(time, 0.2).yaw);
+    if (time === 1100) {
+      perspective = ringCamera.projectionMatrix;
+      inverse = ringCamera.projectionMatrixInverse;
+      assert.equal(perspective.elements[11], -1);
+    }
+    if (time === 0 || time === 2200) {
+      ringCamera.updateMatrixWorld();
+      const zoom =
+        time === 0 ? (logo.width * 2) / mesh.material.uniforms.captureSize.value : 3.5 / 3.75;
+      assert.equal(ringCamera.projectionMatrix.elements[11], 0);
+      const position = mesh.geometry.attributes.position;
+      const projected = Array.from({ length: position.count }, (_, j) => {
+        const p = new T.Vector3().fromBufferAttribute(position, j).project(ringCamera);
+        return Math.hypot(p.x, p.y) / zoom;
+      });
+      assert.ok(Math.abs(Math.min(...projected) - 0.315) < 0.005);
+      assert.ok(Math.abs(Math.max(...projected) - 0.877) < 0.005);
+    }
+    assert.equal(backdrop.visible, time < 310);
+    assert.equal(ring.introProgress, time < 310 ? time / 310 : undefined);
+    assert.equal(backdrop.material.uniforms.opacity.value, time === 0 ? 1 : time === 155 ? 0.5 : 0);
+    assert.equal(renderer.autoClear, true);
+  }
+  assert.ok(
+    distances[0] > distances[3] && distances[3] > distances[5] && distances[5] > distances[4],
+  );
+  const update = t.mock.method(ringCamera, "updateProjectionMatrix");
+  const invert = t.mock.method(inverse, "invert");
+  const draw = (rect, target = canvas, device = renderer) =>
+    ring.render(viewport, target, device, new T.Vector2(), 0, rect, 155);
+  draw(logo);
+  assert.equal(ring.introProgress, 0.5);
+  assert.equal(draw(logo, { getBoundingClientRect: () => ({ width: 0 }) }), false);
+  assert.equal(backdrop.visible, false);
+  assert.equal(ring.introProgress, undefined);
+  assert.equal(ringCamera.projectionMatrix, perspective);
+  assert.equal(ringCamera.projectionMatrixInverse, inverse);
+  draw(logo);
+  draw(undefined);
+  draw(undefined);
+  assert.equal(ring.introProgress, undefined);
+  assert.equal(update.mock.callCount(), 0);
+  assert.equal(invert.mock.callCount(), 0);
+  const point = new T.Vector3(0.21, -0.37, -ringCamera.position.z + 0.09);
+  const ndc = point.clone().applyMatrix4(perspective);
+  const u = mesh.material.uniforms;
+  for (const [axis, pixels] of [
+    ["x", 880],
+    ["y", 897],
+  ]) {
+    const pixel = ((1 + u.center.value[axis] + ndc[axis] * u.scale.value[axis]) * pixels) / 2;
+    const lens = (pixel - u.captureOrigin.value[axis]) / u.captureSize.value;
+    assert.ok(Math.abs(lens - (0.5 + (0.5 * 3.5 * point[axis]) / -point.z)) < 1e-12);
+  }
+  assert.throws(
+    () =>
+      draw(logo, canvas, {
+        ...renderer,
+        render() {
+          throw Error("draw failed");
+        },
+      }),
+    /draw failed/,
+  );
+  assert.equal(ring.introProgress, undefined);
+  assert.equal(frames.size, 1);
+  assert.ok(mesh.material.depthTest && mesh.material.depthWrite);
+  const ray = (x) =>
+    new T.Raycaster(new T.Vector3(x, 0, 2), new T.Vector3(0, 0, -1)).intersectObject(mesh);
+  assert.equal(ray(0.3).length, 0);
+  assert.ok(ray(0.34).length && ray(0.85).length);
+  assert.equal(ray(0.88).length, 0);
+  const { geometry, material } = mesh;
+  geometry.computeBoundingBox();
+  assert.ok(Math.abs(geometry.boundingBox.getSize(new T.Vector3()).z - 0.5) < 1e-6);
+  const { position, normal } = geometry.attributes;
+  const vertex = (i) => new T.Vector3().fromBufferAttribute(position, i);
+  const pieceSize = position.count / 4;
+  const edges = new Set();
+  const indices = geometry.index.array;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = indices.subarray(i, i + 3);
+    const face = T.Triangle.getNormal(vertex(a), vertex(b), vertex(c), new T.Vector3());
+    const piece = Math.floor(a / pieceSize);
+    assert.equal(Math.floor(b / pieceSize), piece);
+    assert.equal(Math.floor(c / pieceSize), piece);
+    const cap = [a, b, c].every(
+      (v) => geometry.attributes.uv.getX(v) === geometry.attributes.uv.getX(a),
+    );
+    assert.ok(face.lengthSq() > 0.99);
+    for (const [u, v] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ]) {
+      if (!cap) assert.ok(face.dot(new T.Vector3().fromBufferAttribute(normal, u)) > 0.9);
+      assert.ok(!edges.has(`${u}:${v}`));
+      edges.add(`${u}:${v}`);
+    }
+  }
+  for (const edge of edges) assert.ok(edges.has(edge.split(":").reverse().join(":")));
+
+  // Reference pixels along the top piece, from the outer lip to the tucked tip.
+  const seam = [
+    [0, 795, 229],
+    [12, 736, 213],
+    [18, 668, 203],
+    [24, 560, 213],
+    [30, 478, 261],
+    [36, 415, 322],
+    [48, 379, 392],
+  ];
+  const skinSize = 65 * sides;
+  const cutSize = (pieceSize - skinSize) / 2;
+  assert.ok(Number.isInteger(cutSize) && cutSize > 0);
+  for (let arm = 0; arm < 4; arm++) {
+    const start = arm * pieceSize;
+    const next = ((arm + 1) % 4) * pieceSize;
+    const end = start + skinSize - sides;
+    for (let j = 0; j < sides; j++) {
+      assert.ok(vertex(end + j).distanceTo(vertex(next + j)) < 1e-6);
+      const a = new T.Vector3().fromBufferAttribute(normal, end + j);
+      const b = new T.Vector3().fromBufferAttribute(normal, next + j);
+      assert.ok(a.distanceTo(b) < 1e-6);
+    }
+    // The recess and the neighboring tongue coincide all the way through.
+    for (let j = 0; j < cutSize; j++) {
+      const a = start + skinSize + cutSize + j;
+      const b = next + skinSize + j;
+      assert.ok(vertex(a).distanceTo(vertex(b)) < 1e-6);
+      const na = new T.Vector3().fromBufferAttribute(normal, a);
+      const nb = new T.Vector3().fromBufferAttribute(normal, b);
+      assert.ok(na.dot(nb) < -0.999);
+    }
+    // In the midplane the contact sits inside both lips of the cut.
+    const recess = vertex(start + skinSize + Math.floor(cutSize / 2));
+    assert.ok(Math.abs(recess.z) < 1e-6);
+    for (const j of [sides / 4, (3 * sides) / 4]) {
+      const lip = vertex(start + j);
+      assert.ok(recess.length() + 0.015 < Math.hypot(lip.x, lip.y));
+    }
+    for (const [j, x, y] of seam) {
+      const v = vertex(start + j).applyAxisAngle(new T.Vector3(0, 0, 1), (-arm * Math.PI) / 2);
+      assert.ok(Math.hypot(v.x * 512 + 512 - x, 512 - v.y * 512 - y) < 7);
+    }
+    for (let row = start; row <= end; row += sides) {
+      for (let j = 1; j < sides / 2; j++) {
+        const a = vertex(row + j),
+          b = vertex(row + sides - j);
+        assert.ok(a.z > 0 && b.z < 0);
+        // A spiral cut must never introduce a hump or a groove along a piece.
+        assert.ok(Math.abs(a.z - 0.25 * Math.sin((2 * Math.PI * j) / sides)) < 1e-6);
+        assert.ok(a.distanceTo(b.setZ(-b.z)) < 1e-6);
+      }
+    }
+  }
+  const disposals = [
+    geometry,
+    material,
+    backdrop.geometry,
+    backdrop.material,
+    material.uniforms.surface.value,
+    ...frames,
+  ].map((resource) => onDispose(t, resource));
+  ring.dispose();
+  for (const dispose of disposals) assert.equal(dispose.callCount(), 1);
+});
 
 function imageBrowser(t) {
   globalThis.document = { baseURI: "https://portfolio.test/" };
-  globalThis.Image = class { async decode() {} };
+  globalThis.Image = class {
+    async decode() {}
+  };
   t.after(() => {
     delete globalThis.document;
     delete globalThis.Image;
@@ -92,13 +342,27 @@ test("concurrent scenes share complete geometry and bitmap until the last owner 
   a.release();
   await settle();
   assert.equal(firstMap.callCount(), 1);
-  for (const mock of [secondMap, cachedGeometry, cachedMap, bitmap.close.mock, cachedMaterial, cachedHDR])
+  for (const mock of [
+    secondMap,
+    cachedGeometry,
+    cachedMap,
+    bitmap.close.mock,
+    cachedMaterial,
+    cachedHDR,
+  ])
     assert.equal(mock.callCount(), 0);
   second.dispose();
   b.release();
   preload.dispose();
   await settle();
-  for (const mock of [secondMap, cachedGeometry, cachedMap, bitmap.close.mock, cachedMaterial, cachedHDR])
+  for (const mock of [
+    secondMap,
+    cachedGeometry,
+    cachedMap,
+    bitmap.close.mock,
+    cachedMaterial,
+    cachedHDR,
+  ])
     assert.equal(mock.callCount(), 1);
 });
 
@@ -122,7 +386,8 @@ test("layout retires sources that resolve after all consumers have left", async 
   glb.resolve({ scene: root });
   await Promise.all(requests);
   await settle();
-  for (const mock of [cachedGeometry, bitmap.close.mock, cachedHDR]) assert.equal(mock.callCount(), 1);
+  for (const mock of [cachedGeometry, bitmap.close.mock, cachedHDR])
+    assert.equal(mock.callCount(), 1);
 });
 
 for (const wrapS of [T.ClampToEdgeWrapping, T.RepeatWrapping]) {
@@ -149,7 +414,8 @@ for (const wrapS of [T.ClampToEdgeWrapping, T.RepeatWrapping]) {
     sky.dispose();
     assert.equal(shader.callCount(), 1);
     if (ownedPanorama) assert.equal(ownedPanorama.callCount(), 1);
-    for (const mock of [sourceMap, sourceMaterial, sourceGeometry, bitmap.close.mock]) assert.equal(mock.callCount(), 0);
+    for (const mock of [sourceMap, sourceMaterial, sourceGeometry, bitmap.close.mock])
+      assert.equal(mock.callCount(), 0);
   });
 }
 
@@ -195,7 +461,7 @@ test("PMREM retries failures, follows latest theme, and does not own decoded HDR
     targets.push({ source: input.source, target, disposed: onDispose(t, target) });
     return target;
   });
-  const load = t.mock.fn((dark) => dark ? moonLoad.promise : dawnLoad.promise);
+  const load = t.mock.fn((dark) => (dark ? moonLoad.promise : dawnLoad.promise));
   const scene = new T.Scene();
   const sky = createSky(scene, {}, false, load);
   const initial = sky.prepare();
@@ -206,7 +472,7 @@ test("PMREM retries failures, follows latest theme, and does not own decoded HDR
   dawnLoad.resolve(dawn);
   await Promise.all([initial, night, day]);
   assert.equal(scene.environment, targets[0].target.texture);
-  load.mock.mockImplementation((dark) => dark ? oldMoonLoad.promise : dawnLoad.promise);
+  load.mock.mockImplementation((dark) => (dark ? oldMoonLoad.promise : dawnLoad.promise));
   const stale = sky.select(true);
   await sky.select(false);
   oldMoonLoad.resolve(moon);
@@ -236,7 +502,9 @@ test("PMREM retries failures, follows latest theme, and does not own decoded HDR
 
 test("disposed sky does not generate PMREM when HDR arrives late", async (t) => {
   const late = Promise.withResolvers();
-  const generate = t.mock.method(T.PMREMGenerator.prototype, "fromEquirectangular", () => assert.fail("late PMREM"));
+  const generate = t.mock.method(T.PMREMGenerator.prototype, "fromEquirectangular", () =>
+    assert.fail("late PMREM"),
+  );
   const scene = new T.Scene();
   const sky = createSky(scene, {}, false, () => late.promise);
   const preparing = sky.prepare();
@@ -252,7 +520,8 @@ test("a failed PMREM conversion retries per renderer without reloading HDR", asy
   const hdr = new T.Texture();
   const sourceDispose = onDispose(t, hdr);
   const fetchHDR = t.mock.method(HDRLoader.prototype, "loadAsync", async (url) =>
-    url.includes("dawn") ? hdr : new T.Texture());
+    url.includes("dawn") ? hdr : new T.Texture(),
+  );
   const warning = t.mock.method(console, "warn", () => {});
   const inputs = [];
   t.mock.method(T.PMREMGenerator.prototype, "fromEquirectangular", (input) => {
@@ -283,24 +552,39 @@ test("a failed PMREM conversion retries per renderer without reloading HDR", asy
   assert.equal(sourceDispose.callCount(), 1);
 });
 
-
 test("first Hero frame waits for preparation, and a new landscape retries failed terrain", async (t) => {
   const globals = {
-    document: { baseURI: "https://portfolio.test/", documentElement: { dataset: {} },
-      createElement: () => ({ getContext: () => ({ fill() {} }) }), },
+    document: {
+      baseURI: "https://portfolio.test/",
+      documentElement: { dataset: {} },
+      createElement: () => ({ getContext: () => ({ fill() {} }) }),
+    },
     Path2D: class {},
     window: { addEventListener() {}, removeEventListener() {} },
     matchMedia: () => ({ matches: true }),
     getComputedStyle: () => ({ getPropertyValue: () => "#000" }),
-    MutationObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
   };
   Object.assign(globalThis, globals);
-  t.after(() => { for (const key of Object.keys(globals)) delete globalThis[key]; });
+  t.after(() => {
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
   t.mock.method(console, "warn", () => {});
   const surface = Promise.withResolvers();
-  globalThis.Image = class { decode() { return surface.promise; } };
-  t.after(() => { delete globalThis.Image; });
-  t.mock.method(HDRLoader.prototype, "loadAsync", async () => { throw Error("no HDR"); });
+  globalThis.Image = class {
+    decode() {
+      return surface.promise;
+    }
+  };
+  t.after(() => {
+    delete globalThis.Image;
+  });
+  t.mock.method(HDRLoader.prototype, "loadAsync", async () => {
+    throw Error("no HDR");
+  });
   const { root } = modelSource(t);
   let terrainAttempts = 0;
   t.mock.method(GLTFLoader.prototype, "loadAsync", async (url) => {
@@ -309,8 +593,19 @@ test("first Hero frame waits for preparation, and a new landscape retries failed
     return { scene: root };
   });
   const preload = createPreload();
-  const renderer = { domElement: { width: 800 }, capabilities: { maxTextureSize: 8192, getMaxAnisotropy: () => 8 }, render: t.mock.fn() };
-  const create = () => createLandscape(renderer, { clientWidth: 800, clientHeight: 600 }, preload, () => {}, () => false);
+  const renderer = {
+    domElement: { width: 800 },
+    capabilities: { maxTextureSize: 8192, getMaxAnisotropy: () => 8 },
+    render: t.mock.fn(),
+  };
+  const create = () =>
+    createLandscape(
+      renderer,
+      { clientWidth: 800, clientHeight: 600 },
+      preload,
+      () => {},
+      () => false,
+    );
   const first = create();
   assert.equal(first.draw(0, 16, {}), "waiting");
   assert.equal(renderer.render.mock.callCount(), 0);

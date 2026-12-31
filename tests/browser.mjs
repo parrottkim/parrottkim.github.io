@@ -24,8 +24,13 @@ async function monitorTransfers(page, onTransfer = () => {}) {
   const cached = new Set();
   session.on("Network.requestServedFromCache", ({ requestId }) => cached.add(requestId));
   session.on("Network.responseReceived", ({ requestId, response }) => {
-    if (!response.fromDiskCache && !response.fromServiceWorker && !response.fromPrefetchCache &&
-        response.status >= 200 && response.status < 300)
+    if (
+      !response.fromDiskCache &&
+      !response.fromServiceWorker &&
+      !response.fromPrefetchCache &&
+      response.status >= 200 &&
+      response.status < 300
+    )
       responses.set(requestId, response.url);
   });
   // Count wire body bytes, not resource lookups or 304 response headers.
@@ -43,14 +48,48 @@ async function monitorTransfers(page, onTransfer = () => {}) {
   session.on("Network.loadingFailed", clear);
   await session.send("Network.enable");
   if (!process.env.LIVE_FONTS)
-    await session.send("Network.setBlockedURLs", { urls: [
-      "https://cdn.jsdelivr.net/*", "https://fonts.googleapis.com/*", "https://fonts.gstatic.com/*",
-    ] });
+    await session.send("Network.setBlockedURLs", {
+      urls: [
+        "https://cdn.jsdelivr.net/*",
+        "https://fonts.googleapis.com/*",
+        "https://fonts.gstatic.com/*",
+      ],
+    });
 }
 const interestPath = (url) => new URL(url).pathname.includes("/images/interests/");
 
-function recordBrowserWork() {
+function recordBrowserWork(trackProgress = false) {
   const probes = (window.probes = { decode: {}, raster: {}, rasterBytes: {}, failures: [] });
+  if (trackProgress) {
+    probes.progress = [];
+    probes.ringIntro = false;
+    probes.revealingIntro = false;
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        if (target.matches("#initial-loader[data-ring-intro]")) {
+          probes.ringIntro = true;
+          probes.revealingIntro ||= target.hasAttribute("data-revealing");
+        }
+        if (target.matches('[role="progressbar"]')) {
+          const value = Number(target.getAttribute("aria-valuenow"));
+          probes.progress.push(value);
+          if (value === 100) {
+            const logo = target.querySelector(".logo");
+            probes.handoff ??= {
+              ready: !!document.querySelector(".content[data-painted][data-ring-ready]"),
+              marked: !!target.closest("#initial-loader[data-ring-intro]"),
+              hidden:
+                !logo || !logo.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            };
+          }
+        }
+      }
+    }).observe(document, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-valuenow", "data-ring-intro", "data-revealing"],
+    });
+  }
   function count(bucket, image) {
     const source = image.currentSrc || image.src;
     if (!source || !new URL(source).pathname.includes("/images/interests/")) return;
@@ -90,7 +129,9 @@ function recordBrowserWork() {
     const result = add.call(this, type, listener, options);
     if (!listener || !scoped(this) || options?.once || options?.signal?.aborted) return result;
     const entries = active.get(this) ?? [];
-    if (!entries.some((entry) => !entry.signal?.aborted && matches(entry, type, listener, options))) {
+    if (
+      !entries.some((entry) => !entry.signal?.aborted && matches(entry, type, listener, options))
+    ) {
       entries.push({ type, listener, capture: capture(options), signal: options?.signal });
       active.set(this, entries);
     }
@@ -99,7 +140,11 @@ function recordBrowserWork() {
   EventTarget.prototype.removeEventListener = function (type, listener, options) {
     const result = remove.call(this, type, listener, options);
     const entries = active.get(this);
-    if (entries) active.set(this, entries.filter((entry) => !matches(entry, type, listener, options)));
+    if (entries)
+      active.set(
+        this,
+        entries.filter((entry) => !matches(entry, type, listener, options)),
+      );
     return result;
   };
   probes.listeners = () => {
@@ -181,9 +226,13 @@ try {
   assert.equal(await ssr.locator("[data-painted], canvas").count(), 0);
   const ssrImages = ssr.locator("img[data-scene-image]");
   assert.equal(await ssrImages.count(), 3);
-  assert.ok(await ssrImages.evaluateAll((images) => images.every((img) =>
-    img.complete && img.naturalWidth > 0 && getComputedStyle(img).opacity === "1"
-  )));
+  assert.ok(
+    await ssrImages.evaluateAll((images) =>
+      images.every(
+        (img) => img.complete && img.naturalWidth > 0 && getComputedStyle(img).opacity === "1",
+      ),
+    ),
+  );
   await ssr.locator('nav a[href$="/works"]').click();
   await ssr.waitForURL("**/en/works");
   assert.equal(await ssr.locator("h1").innerText(), "Works");
@@ -193,51 +242,103 @@ try {
   await monitorTransfers(timedOut);
   await timedOut.addInitScript(() => {
     Object.defineProperty(document.fonts, "ready", { value: new Promise(() => {}) });
-    const startTimer = window.setTimeout;
-    window.setTimeout = (callback, delay, ...args) => {
-      if (delay === 15_000 && !window.finishStartupTimeout) {
-        window.finishStartupTimeout = () => callback(...args);
-        return 0;
-      }
-      return startTimer(callback, delay, ...args);
-    };
     Object.defineProperty(navigator, "gpu", { value: undefined });
     const getContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
       return type === "webgl2" ? null : getContext.call(this, type, ...args);
     };
   });
+  await timedOut.addInitScript(recordBrowserWork, true);
+  const started = performance.now();
+  const warning = timedOut.waitForEvent("console", {
+    predicate: (message) =>
+      message.type() === "warning" && message.text().includes("Portfolio startup timed out"),
+    timeout: 25_000,
+  });
   await timedOut.goto("/en/about");
-  await timedOut.waitForFunction(() => window.finishStartupTimeout &&
-    Number(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")) > 0);
-  const progress = timedOut.getByRole("progressbar");
-  assert.ok(Number(await progress.getAttribute("aria-valuenow")) < 100);
-  await timedOut.evaluate(() => window.finishStartupTimeout());
-  await timedOut.waitForSelector("#initial-loader", { state: "detached" });
+  await timedOut.waitForFunction(() => window.probes.progress.at(-1) > 0, undefined, {
+    timeout: 10_000,
+  });
+  await warning;
+  assert.ok(performance.now() - started >= 14_900);
+  await timedOut.waitForSelector("#initial-loader", { state: "detached", timeout: 1000 });
+  assert.ok(await timedOut.evaluate(() => window.probes.progress.every((value) => value < 100)));
+  assert.equal(await timedOut.evaluate(() => window.probes.ringIntro), false);
   await timedOut.locator('nav a[href$="/works"]').click();
   await timedOut.waitForURL("**/en/works");
   assert.equal(await timedOut.locator("#initial-loader").count(), 0);
   await timedOut.close();
 
-  const waiting = await browser.newPage({ baseURL, reducedMotion: "reduce" });
-  await monitorTransfers(waiting);
-  const photo = Promise.withResolvers();
-  await waiting.route("**/images/interests/music.jpg", async (route) => {
-    await photo.promise;
-    await route.continue();
-  });
-  await waiting.goto("/en/about", { waitUntil: "domcontentloaded" });
-  await waiting.waitForSelector("canvas[data-backend]", { state: "attached" });
-  await waiting.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await waiting.locator("[data-painted]").count(), 0);
-  assert.ok(Number(await waiting.getByRole("progressbar").getAttribute("aria-valuenow")) < 100);
-  photo.resolve();
-  await waiting.waitForSelector("[data-painted]");
-  await waiting.waitForSelector("#initial-loader", { state: "detached" });
-  await waiting.close();
+  for (const [path, delayed, reducedMotion] of [
+    ["/en/", "**/models/terrain*.glb", "no-preference"],
+    ["/en/works", "**/images/interests/music.jpg", "reduce"],
+    ["/en/about", "**/images/interests/music.jpg", "reduce"],
+  ]) {
+    const waiting = await browser.newPage({ baseURL, reducedMotion });
+    await monitorTransfers(waiting);
+    await waiting.addInitScript(recordBrowserWork, true);
+    let startupTimedOut = false;
+    waiting.on("console", (message) => {
+      if (message.text().includes("Portfolio startup timed out")) startupTimedOut = true;
+    });
+    const release = Promise.withResolvers();
+    const requested = waiting.waitForRequest(delayed);
+    await waiting.route(delayed, async (route) => {
+      await release.promise;
+      await route.continue();
+    });
+    await waiting.goto(path, { waitUntil: "domcontentloaded" });
+    await requested;
+    await waiting.waitForSelector("canvas[data-backend]", { state: "attached" });
+    if (path === "/en/works") await waiting.waitForSelector("[data-painted]");
+    await waiting.waitForFunction(
+      (pageFirst) => window.probes.progress.at(-1) >= (pageFirst ? 99 : 1),
+      path === "/en/",
+    );
+    await waiting.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    assert.equal(await waiting.locator("[data-painted]").count(), path === "/en/works" ? 1 : 0);
+    assert.ok(Number(await waiting.getByRole("progressbar").getAttribute("aria-valuenow")) < 100);
+    assert.ok(await waiting.evaluate(() => window.probes.progress.every((value) => value < 100)));
+    assert.equal(await waiting.evaluate(() => window.probes.ringIntro), false);
+    if (path === "/en/") {
+      const distance = await waiting.evaluate(() => {
+        const logo = document.querySelector("#initial-loader .logo").getBoundingClientRect();
+        const ring = document.querySelector("[data-ring]").getBoundingClientRect();
+        return Math.hypot(
+          logo.x + logo.width / 2 - (ring.x + ring.width / 2),
+          logo.y + logo.height / 2 - (ring.y + ring.height / 2),
+        );
+      });
+      assert.ok(distance <= 1, `Loader logo and ring centers differ by ${distance}px`);
+    }
+    release.resolve();
+    await waiting.waitForSelector("[data-painted]", { timeout: 10000 });
+    await waiting.waitForSelector("#initial-loader", { state: "detached", timeout: 5000 });
+    assert.equal(startupTimedOut, false);
+    if (path === "/en/" && reducedMotion === "no-preference") {
+      assert.equal(await waiting.evaluate(() => window.probes.revealingIntro), true);
+      assert.deepEqual(await waiting.evaluate(() => window.probes.handoff), {
+        ready: true,
+        marked: true,
+        hidden: true,
+      });
+    } else assert.equal(await waiting.evaluate(() => window.probes.ringIntro), false);
+    const values = await waiting.evaluate(() => window.probes.progress);
+    assert.deepEqual(
+      values,
+      [...values].sort((a, b) => a - b),
+    );
+    if (reducedMotion === "no-preference") assert.equal(values.at(-1), 100);
+    await waiting.close();
+  }
 
   for (const [backend, mobile] of [
-    ["WebGPU", false], ["WebGL2", true], ["HTML", false], ["HTML", true],
+    ["WebGPU", false],
+    ["WebGL2", true],
+    ["HTML", false],
+    ["HTML", true],
   ]) {
     const errors = [];
     async function open(viewport, deviceScaleFactor, locale, options = {}, rejectAdapter = false) {
@@ -261,46 +362,59 @@ try {
       });
       await page.addInitScript(recordBrowserWork);
       if (stressCycles && backend !== "HTML") await page.addInitScript(recordTextures);
-      await page.addInitScript(({ backend, rejectAdapter }) => {
-        if (rejectAdapter)
-          Object.defineProperty(navigator, "gpu", { value: {
-            async requestAdapter() {
-              window.probes.failures.push("adapter");
-              throw new Error("Injected adapter rejection");
-            },
-          } });
-        else if (backend !== "WebGPU")
-          Object.defineProperty(navigator, "gpu", { value: undefined });
-        if (backend === "HTML") {
-          const getContext = HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-            if (type === "webgl2") {
-              window.probes.failures.push("webgl2");
-              if (rejectAdapter) throw new Error("Injected WebGL2 initialization failure");
-              return null;
-            }
-            return getContext.call(this, type, ...args);
-          };
-        }
-      }, { backend, rejectAdapter });
+      await page.addInitScript(
+        ({ backend, rejectAdapter }) => {
+          if (rejectAdapter)
+            Object.defineProperty(navigator, "gpu", {
+              value: {
+                async requestAdapter() {
+                  window.probes.failures.push("adapter");
+                  throw new Error("Injected adapter rejection");
+                },
+              },
+            });
+          else if (backend !== "WebGPU")
+            Object.defineProperty(navigator, "gpu", { value: undefined });
+          if (backend === "HTML") {
+            const getContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+              if (type === "webgl2") {
+                window.probes.failures.push("webgl2");
+                if (rejectAdapter) throw new Error("Injected WebGL2 initialization failure");
+                return null;
+              }
+              return getContext.call(this, type, ...args);
+            };
+          }
+        },
+        { backend, rejectAdapter },
+      );
       return page;
     }
-    const openInitialPage = () => open(
-      mobile ? { width: 390, height: 844 } : { width: 1000, height: 720 },
-      mobile ? 2 : 1,
-      mobile ? "en-US" : "ko-KR",
-      { hasTouch: mobile && backend === "HTML" },
-      mobile,
-    );
+    const openInitialPage = () =>
+      open(
+        mobile ? { width: 390, height: 844 } : { width: 1000, height: 720 },
+        mobile ? 2 : 1,
+        mobile ? "en-US" : "ko-KR",
+        { hasTouch: mobile && backend === "HTML" },
+        mobile,
+      );
     let page = await openInitialPage();
     const interestRequests = [];
     if (backend !== "HTML") await monitorTransfers(page);
     const shot = (name) =>
-      page.screenshot({ path: output + "/" + backend + (backend === "HTML" && mobile ? "-mobile" : "") + "-" + name + ".png" });
+      page.screenshot({
+        path:
+          output +
+          "/" +
+          backend +
+          (backend === "HTML" && mobile ? "-mobile" : "") +
+          "-" +
+          name +
+          ".png",
+      });
     const current = () =>
-      page.evaluate(
-        () => document.querySelector("canvas[data-backend]")?.dataset.backend,
-      );
+      page.evaluate(() => document.querySelector("canvas[data-backend]")?.dataset.backend);
     const nativeSize = async () => {
       await page.waitForFunction(() => {
         const canvas = document.querySelector("canvas[data-backend]");
@@ -312,10 +426,9 @@ try {
       });
     };
     const settled = async (name) => {
-      await page.waitForSelector(
-        '[data-painted]:not([inert]) [data-scene="' + name + '"]',
-        { timeout: 15000 },
-      );
+      await page.waitForSelector('[data-painted]:not([inert]) [data-scene="' + name + '"]', {
+        timeout: 15000,
+      });
       assert.equal(await current(), backend);
       await nativeSize();
       console.log(backend, name, "settled");
@@ -327,30 +440,51 @@ try {
       assert.equal(await current(), undefined);
     };
     const imageWork = async () => {
-      await page.waitForFunction((opacity) => {
-        const images = [...document.querySelectorAll('.interest-item img')];
-        return images.length === 3 && images.every((img) =>
-          img instanceof HTMLImageElement && img.hasAttribute("data-scene-image") &&
-          img.complete && img.naturalWidth > 0 && getComputedStyle(img).opacity === opacity
-        );
-      }, backend === "HTML" ? "1" : "0");
+      await page.waitForFunction(
+        (opacity) => {
+          const images = [...document.querySelectorAll(".interest-item img")];
+          return (
+            images.length === 3 &&
+            images.every(
+              (img) =>
+                img instanceof HTMLImageElement &&
+                img.hasAttribute("data-scene-image") &&
+                img.complete &&
+                img.naturalWidth > 0 &&
+                getComputedStyle(img).opacity === opacity,
+            )
+          );
+        },
+        backend === "HTML" ? "1" : "0",
+      );
       return {
-        ...await page.evaluate(() => ({ decode: window.probes.decode, raster: window.probes.raster })),
+        ...(await page.evaluate(() => ({
+          decode: window.probes.decode,
+          raster: window.probes.raster,
+        }))),
         requests: [...interestRequests],
       };
     };
     const sameDocument = () => page.evaluate(() => window.probes.hydrated === true);
     const listeners = () => page.evaluate(() => window.probes.listeners());
     const checkTheme = async () => {
-      const waitTheme = (theme) => page.waitForFunction((theme) =>
-        document.documentElement.dataset.theme === theme &&
-        !document.documentElement.style.getPropertyValue("--background"), theme);
+      const waitTheme = (theme) =>
+        page.waitForFunction(
+          (theme) =>
+            document.documentElement.dataset.theme === theme &&
+            !document.documentElement.style.getPropertyValue("--background"),
+          theme,
+        );
       async function osTheme(colorScheme) {
         await page.evaluate(() => {
           window.probes.osChanged = false;
-          matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-            window.probes.osChanged = true;
-          }, { once: true });
+          matchMedia("(prefers-color-scheme: dark)").addEventListener(
+            "change",
+            () => {
+              window.probes.osChanged = true;
+            },
+            { once: true },
+          );
         });
         await page.emulateMedia({ colorScheme });
         await page.waitForFunction(() => window.probes.osChanged);
@@ -398,13 +532,17 @@ try {
     if (backend === "HTML") {
       await htmlSettled("about");
       // Three.js retries a null context without attributes; a thrown error stops the probe.
-      assert.deepEqual(await page.evaluate(() => window.probes.failures),
-        mobile ? ["adapter", "webgl2"] : ["webgl2", "webgl2"]);
+      assert.deepEqual(
+        await page.evaluate(() => window.probes.failures),
+        mobile ? ["adapter", "webgl2"] : ["webgl2", "webgl2"],
+      );
       const before = await imageWork();
       assert.equal(before.requests.length, 3);
       assert.deepEqual(Object.values(before.decode), [1, 1, 1]);
       assert.deepEqual(before.raster, {});
-      await page.evaluate(() => { window.probes.hydrated = true; });
+      await page.evaluate(() => {
+        window.probes.hydrated = true;
+      });
       const beforeListeners = await listeners();
       await shot("about");
       await page.locator('nav a[href$="/works"]').focus();
@@ -424,13 +562,17 @@ try {
       assert.deepEqual(await imageWork(), before);
       await page.goto("/contact");
       await htmlSettled("contact");
-      await page.waitForFunction((lang) => document.documentElement.lang === lang, mobile ? "en" : "ko");
+      await page.waitForFunction(
+        (lang) => document.documentElement.lang === lang,
+        mobile ? "en" : "ko",
+      );
       await page.evaluate(() => {
         Object.defineProperty(navigator, "languages", { value: ["fr-FR", "en-US"] });
         window.dispatchEvent(new Event("languagechange"));
       });
-      await page.waitForFunction(() => document.documentElement.lang === "en" &&
-        document.title === "Contact | Hyunjin Kim");
+      await page.waitForFunction(
+        () => document.documentElement.lang === "en" && document.title === "Contact | Hyunjin Kim",
+      );
       assert.deepEqual(errors, []);
       console.log("HTML keyboard navigation passed");
       await page.close();
@@ -438,7 +580,9 @@ try {
     }
     assert.equal(await current(), backend);
     await settled("about");
-    await page.evaluate(() => { window.probes.hydrated = true; });
+    await page.evaluate(() => {
+      window.probes.hydrated = true;
+    });
     const beforeListeners = await listeners();
     const session = await page.context().newCDPSession(page);
     async function changeDpr() {
@@ -460,9 +604,7 @@ try {
     assert.equal(beforeImages.requests.length, 3);
     assert.deepEqual(Object.values(beforeImages.decode), [1, 1, 1]);
     assert.equal(Object.keys(beforeImages.raster).length, 3);
-    const initial = await page
-      .locator(".selection")
-      .evaluate((el) => el.style.transform);
+    const initial = await page.locator(".selection").evaluate((el) => el.style.transform);
     await page.locator('nav a[href$="/works"]').click();
     await page.waitForSelector('[data-painted][inert] [data-scene="works"]');
     await page.waitForFunction(
@@ -492,15 +634,15 @@ try {
     await settled("works");
     await page.goForward();
     await settled("contact");
-    const openWidth = await page.locator("nav").evaluate(el => el.offsetWidth);
+    const openWidth = await page.locator("nav").evaluate((el) => el.offsetWidth);
     await page.locator(".liquid-button").click();
     await page.waitForSelector('[data-painted][inert] [data-scene="home"]');
-    await page.waitForFunction(width => {
+    await page.waitForFunction((width) => {
       const nav = document.querySelector("nav");
       return nav.offsetWidth > 0 && nav.offsetWidth < width && nav.inert;
     }, openWidth);
     await settled("home");
-    assert.equal(await page.locator("nav").evaluate(el => el.offsetWidth), 0);
+    assert.equal(await page.locator("nav").evaluate((el) => el.offsetWidth), 0);
     await shot("home");
     await page.locator(".liquid-button").click();
     await page.waitForSelector('[data-painted][inert] [data-scene="about"]');
@@ -555,34 +697,54 @@ try {
             assert.ok(await sameDocument());
             const counts = await page.evaluate((canvas) => {
               const canvases = document.querySelectorAll("canvas");
-              return { sameCanvas: canvases.length === 1 && canvases[0] === canvas,
-                ...window.textureCounts() };
+              return {
+                sameCanvas: canvases.length === 1 && canvases[0] === canvas,
+                ...window.textureCounts(),
+              };
             }, canvas);
             assert.ok(counts.sameCanvas, `${backend} replaced or added a canvas on ${name}`);
             assert.ok(counts[backend === "WebGPU" ? "webgpu" : "webgl"] > 0);
             if (cycle === 0) snapshots.push(counts);
-            else assert.deepEqual(counts, snapshots[index], `${backend} texture count changed on ${name}, cycle ${cycle}`);
+            else
+              assert.deepEqual(
+                counts,
+                snapshots[index],
+                `${backend} texture count changed on ${name}, cycle ${cycle}`,
+              );
           }
         }
         await canvas.dispose();
-        console.log(backend, `${stressCycles * routes.length} measured route changes; settled texture counts matched warmup`);
+        console.log(
+          backend,
+          `${stressCycles * routes.length} measured route changes; settled texture counts matched warmup`,
+        );
       }
     }
     assert.ok(await sameDocument());
     assert.deepEqual(await listeners(), warmListeners);
     const toggle = page.locator(".theme-toggle");
     await toggle.click({ delay: 120 });
-    await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--background"));
     await page.waitForFunction(() =>
-      !document.documentElement.style.getPropertyValue("--background") &&
-      !document.querySelector(".theme-toggle").style.scale
+      document.documentElement.style.getPropertyValue("--background"),
     );
-    await page.evaluate((systemLanguage) => {
-      Object.defineProperty(navigator, "languages", { value: [systemLanguage] });
-      window.dispatchEvent(new Event("languagechange"));
-    }, mobile ? "ko-KR" : "en-US");
-    await page.waitForFunction((lang) => document.documentElement.lang === lang &&
-      document.querySelector('nav a[href$="/works"]').pathname === `/${lang}/works`, prefix.slice(1));
+    await page.waitForFunction(
+      () =>
+        !document.documentElement.style.getPropertyValue("--background") &&
+        !document.querySelector(".theme-toggle").style.scale,
+    );
+    await page.evaluate(
+      (systemLanguage) => {
+        Object.defineProperty(navigator, "languages", { value: [systemLanguage] });
+        window.dispatchEvent(new Event("languagechange"));
+      },
+      mobile ? "ko-KR" : "en-US",
+    );
+    await page.waitForFunction(
+      (lang) =>
+        document.documentElement.lang === lang &&
+        document.querySelector('nav a[href$="/works"]').pathname === `/${lang}/works`,
+      prefix.slice(1),
+    );
     await page.setViewportSize({
       width: mobile ? 844 : 390,
       height: mobile ? 390 : 844,
@@ -598,9 +760,7 @@ try {
     await page.goto("/ko/about");
     await page.waitForSelector("#initial-loader", { state: "detached" });
     await settled("about");
-    const size = await page
-      .locator("canvas")
-      .evaluate((c) => [c.width, c.height]);
+    const size = await page.locator("canvas").evaluate((c) => [c.width, c.height]);
     assert.deepEqual(size, [1206, 2142]);
     console.log(backend, "DPR 3", size);
     const png = await shot("native");
@@ -611,11 +771,8 @@ try {
     });
     await page.waitForFunction(
       () =>
-        Math.abs(
-          innerHeight -
-            document.querySelector("nav").getBoundingClientRect().bottom -
-            50,
-        ) < 1,
+        Math.abs(innerHeight - document.querySelector("nav").getBoundingClientRect().bottom - 50) <
+        1,
     );
     assert.deepEqual(
       await page.locator("canvas").evaluate((c) => {
@@ -625,11 +782,14 @@ try {
       [0, 714, 1206, 2142],
     );
     // 배너가 없어도 상단 조작 영역에 안전 여백이 적용된다.
-    const top = await page.locator(".top-controls").evaluate(container => {
-      const notice = container.querySelector(".construction-notice");
+    const top = await page.locator(".top-controls").evaluate((container) => {
+      const notice = container.previousElementSibling?.matches(".construction-notice")
+        ? container.previousElementSibling
+        : null;
       const inset = notice?.getBoundingClientRect().bottom ?? 62;
-      return [...container.querySelectorAll(".liquid-header,.theme-toggle")]
-        .map(el => el.getBoundingClientRect().top - inset);
+      return [...container.querySelectorAll(".liquid-header,.theme-toggle")].map(
+        (el) => el.getBoundingClientRect().top - inset,
+      );
     });
     assert.deepEqual(top, [16, 16]);
     await shot("safe-area");
@@ -656,9 +816,7 @@ try {
         window.restore = () => ext.restoreContext();
         ext.loseContext();
       });
-      await page.waitForFunction(
-        () => !document.querySelector("[data-painted]"),
-      );
+      await page.waitForFunction(() => !document.querySelector("[data-painted]"));
       await page.evaluate(() => window.restore());
       await settled("works");
       // Restoring on Works does not recreate the disposed landscape.
@@ -687,10 +845,10 @@ try {
       await page.waitForSelector("#initial-loader", { state: "detached" });
       await settled("home");
       const initialAssets = [...assets];
-      assert.equal(assets.filter(path => path.endsWith(".hdr")).length, 2);
-      assert.equal(assets.filter(path => path.endsWith(".glb")).length, 2);
+      assert.equal(assets.filter((path) => path.endsWith(".hdr")).length, 2);
+      assert.equal(assets.filter((path) => path.endsWith(".glb")).length, 2);
       assert.ok(assets.includes("/models/terrain-mobile.glb"));
-      assert.equal(assets.filter(path => path.includes("/images/interests/")).length, 3);
+      assert.equal(assets.filter((path) => path.includes("/images/interests/")).length, 3);
       assert.equal(new Set(assets).size, assets.length);
       for (const height of [714, 780, 714]) {
         await device.send("Emulation.setDeviceMetricsOverride", {
@@ -713,9 +871,14 @@ try {
       await settled("about");
       const images = page.locator("img[data-scene-image]");
       assert.equal(await images.count(), 3);
-      assert.ok(await images.evaluateAll(nodes => nodes.every(image =>
-        image.complete && image.naturalWidth && getComputedStyle(image).opacity === "0"
-      )));
+      assert.ok(
+        await images.evaluateAll((nodes) =>
+          nodes.every(
+            (image) =>
+              image.complete && image.naturalWidth && getComputedStyle(image).opacity === "0",
+          ),
+        ),
+      );
       assert.deepEqual(assets, initialAssets);
       const before = await imageWork();
       assert.equal(before.requests.length, 3);
@@ -727,29 +890,41 @@ try {
         top: document.querySelector(".top-controls").getBoundingClientRect().top,
         bottom: document.querySelector(".dock").getBoundingClientRect().bottom,
       }));
-      await scrollport.evaluate(el => { el.scrollTop = 300; });
+      await scrollport.evaluate((el) => {
+        el.scrollTop = 300;
+      });
       await page.waitForFunction(() => document.querySelector("[data-scrollport]").scrollTop > 0);
-      assert.deepEqual(await page.evaluate(() => ({
-        y: scrollY,
-        top: document.querySelector(".top-controls").getBoundingClientRect().top,
-        bottom: document.querySelector(".dock").getBoundingClientRect().bottom,
-      })), controlsBefore);
+      assert.deepEqual(
+        await page.evaluate(() => ({
+          y: scrollY,
+          top: document.querySelector(".top-controls").getBoundingClientRect().top,
+          bottom: document.querySelector(".dock").getBoundingClientRect().bottom,
+        })),
+        controlsBefore,
+      );
       await page.locator("nav a.home").click();
       await settled("home");
       assert.deepEqual(assets, initialAssets);
       assert.equal(await page.locator("#initial-loader").count(), 0);
       assert.deepEqual(
-        await page.locator('[data-scene="home"]').evaluate((hero) => [
-          scrollY, hero.getBoundingClientRect().top,
-        ]),
+        await page
+          .locator('[data-scene="home"]')
+          .evaluate((hero) => [scrollY, hero.getBoundingClientRect().top]),
         [192, 0],
       );
       await page.locator(".liquid-button").click();
       await settled("about");
       assert.deepEqual(await imageWork(), before);
       assert.deepEqual(assets, initialAssets);
-      console.log(backend, "DPR 3 interest raster bytes (RGBA estimate)", await page.evaluate(() =>
-        Object.values(window.probes.rasterBytes).flat().reduce((sum, bytes) => sum + bytes, 0)));
+      console.log(
+        backend,
+        "DPR 3 interest raster bytes (RGBA estimate)",
+        await page.evaluate(() =>
+          Object.values(window.probes.rasterBytes)
+            .flat()
+            .reduce((sum, bytes) => sum + bytes, 0),
+        ),
+      );
     }
     assert.deepEqual(errors, []);
     console.log(backend, "passed");

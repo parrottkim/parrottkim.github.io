@@ -12,6 +12,7 @@
   import Header from "#lib/components/Header.svelte";
   import Metadata from "#lib/components/Metadata.svelte";
   import Navigation from "#lib/components/Navigation.svelte";
+  import ConstructionNotice from "#lib/components/ConstructionNotice.svelte";
 
   let { children }: { children: Snippet } = $props();
 
@@ -21,18 +22,36 @@
   const preload = createPreload();
   setPreload(preload);
 
+  let ringIntro = $state(false);
   let mounted = $state(false);
-  let progress = $state(0);
-  let ready = $state(false);
-  let confirmPresentation: () => void;
-  const presented = new Promise<void>((resolve) => {
-    confirmPresentation = resolve;
-  });
+  let resourcePercent = $state(0);
+  let presented = $state(false);
+  const progress = $derived(presented ? resourcePercent : Math.min(resourcePercent, 99));
   let loadingTimeout: ReturnType<typeof setTimeout>;
 
   function reveal() {
     clearTimeout(loadingTimeout);
     loading = false;
+  }
+
+  function clearIntro(event: AnimationEvent) {
+    if (event.target === event.currentTarget) ringIntro = false;
+  }
+
+  function completeLoader() {
+    const loader = document.getElementById("initial-loader");
+    if (
+      loading &&
+      home &&
+      loader &&
+      !loader.hasAttribute("hidden") &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      document.querySelector(".content[data-painted][data-ring-ready]")
+    ) {
+      loader.dataset.ringIntro = "";
+      ringIntro = true;
+    }
+    reveal();
   }
 
   onMount(() => {
@@ -43,27 +62,23 @@
         console.warn("Portfolio startup timed out. Continuing with available resources.");
         reveal();
       }, 15_000);
-      void preload
-        .preparePage(presented, (percent) => {
-          if (loading) progress = percent;
-        })
-        .then((prepared) => {
-          if (prepared && loading) ready = true;
-        });
+      void preload.preparePage((percent) => {
+        if (loading) resourcePercent = percent;
+      });
     }
 
     return () => {
       clearTimeout(loadingTimeout);
       preload.dispose();
-      confirmPresentation();
     };
   });
 </script>
 
 <Metadata />
 
-<div class="site-controls">
-  <div class="top-controls">
+<div class="site-controls" data-ring-intro={ringIntro ? "" : undefined}>
+  <ConstructionNotice />
+  <div class="top-controls" onanimationend={clearIntro}>
     <div class="toolbar" inert={mounted && loading}>
       <Header />
       <button
@@ -89,14 +104,14 @@
   </div>
 </div>
 
-<LiquidTransition onPresent={() => confirmPresentation()} revealed={!loading}>
+<LiquidTransition onPresent={() => (presented = true)} revealed={!loading}>
   <div role={home ? undefined : "main"} inert={mounted && loading} aria-busy={mounted && loading}>
     {@render children()}
   </div>
 </LiquidTransition>
 
 {#if loading}
-  <InitialLoader {progress} {ready} {mounted} oncomplete={reveal} />
+  <InitialLoader {progress} {mounted} oncomplete={completeLoader} />
 {/if}
 
 <style>
@@ -105,11 +120,40 @@
     pointer-events: none;
   }
 
+  .site-controls[data-ring-intro] :is(.top-controls, .dock) {
+    animation: reveal-controls 310ms ease-in-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .site-controls[data-ring-intro] :is(.top-controls, .dock) {
+      animation-duration: 0s;
+    }
+  }
+
+  @keyframes reveal-controls {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
   .top-controls {
     position: fixed;
     inset: 0 0 auto;
-    z-index: 10000;
+    z-index: 3;
     pointer-events: none;
+  }
+
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 24px;
+    padding-inline: var(--content-padding-inline);
+    padding-top: env(safe-area-inset-top, 0px);
   }
 
   .theme-toggle {
@@ -165,20 +209,10 @@
     transform: translateX(-50%);
     width: max-content;
     max-width: 100%;
-    z-index: 10000;
+    z-index: 3;
     display: flex;
     justify-content: center;
     pointer-events: none;
-  }
-
-  .toolbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-top: 24px;
-    padding-inline: var(--content-padding-inline);
-    padding-top: env(safe-area-inset-top, 0px);
   }
 
   @media (max-width: 520px) {

@@ -9,7 +9,7 @@
 
 <main>
   <section class="hero" data-scene="home">
-    <div class="content">
+    <div class="content home-stack">
       <div data-ring aria-hidden="true"></div>
 
       <a {@attach press} href={language.href(nextPage.href)} class="liquid-button">
@@ -28,7 +28,6 @@
     overflow: hidden;
     flex-direction: column;
     justify-content: center;
-    padding: var(--page-gutter);
     padding-inline: max(var(--page-gutter), var(--safe-inline));
     background: var(--hero-background);
     color: var(--hero-foreground);
@@ -37,17 +36,11 @@
   .content {
     position: relative;
     z-index: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 24px;
   }
 
   [data-ring] {
     width: min(65vw, 42dvh, 1024px);
     aspect-ratio: 1;
-    flex-shrink: 0;
     pointer-events: none;
   }
 </style>

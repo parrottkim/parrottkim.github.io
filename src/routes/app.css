@@ -171,6 +171,22 @@
   pointer-events: auto !important;
 }
 
+.home-stack {
+  display: grid;
+  grid-template-rows: 2.75rem auto 2.75rem;
+  place-content: center;
+  justify-items: center;
+  gap: 24px;
+}
+
+.home-stack > :first-child {
+  grid-row: 2;
+}
+
+.home-stack > :nth-child(2) {
+  grid-row: 3;
+}
+
 .page-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
