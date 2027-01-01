@@ -179,9 +179,25 @@ test("ring has open center, rounded walls, depth and one framebuffer throughout 
   assert.ok(ray(0.34).length && ray(0.85).length);
   assert.equal(ray(0.88).length, 0);
   const { geometry, material } = mesh;
-  geometry.computeBoundingBox();
-  assert.ok(Math.abs(geometry.boundingBox.getSize(new T.Vector3()).z - 0.5) < 1e-6);
-  const { position, normal } = geometry.attributes;
+  // Measure the finished shape independently of the vertex attributes.
+  // Both the wide lobes and the narrower diagonals have round profiles.
+  const hit = (origin, direction) =>
+    new T.Raycaster(origin, direction).intersectObject(mesh)[0].point;
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    const radial = new T.Vector3(Math.cos(angle), Math.sin(angle), 0);
+    const outer = hit(radial.clone().multiplyScalar(2), radial.clone().negate()).length();
+    const inner = hit(new T.Vector3(), radial).length();
+    const radius = (outer - inner) / 2;
+    assert.ok(radius > 0.2 && radius < 0.29);
+    for (const fraction of [-0.5, 0, 0.5]) {
+      const at = radial.clone().multiplyScalar(inner + radius * (1 + fraction));
+      const top = hit(at.setZ(1), new T.Vector3(0, 0, -1));
+      const expected = radius * Math.sqrt(1 - fraction * fraction);
+      assert.ok(Math.abs(top.z - expected) < 0.003);
+    }
+  }
+  const { position, normal, sectionData } = geometry.attributes;
   const vertex = (i) => new T.Vector3().fromBufferAttribute(position, i);
   const pieceSize = position.count / 4;
   const edges = new Set();
@@ -230,6 +246,9 @@ test("ring has open center, rounded walls, depth and one framebuffer throughout 
       const a = new T.Vector3().fromBufferAttribute(normal, end + j);
       const b = new T.Vector3().fromBufferAttribute(normal, next + j);
       assert.ok(a.distanceTo(b) < 1e-6);
+      const s = new T.Vector4().fromBufferAttribute(sectionData, end + j);
+      const t = new T.Vector4().fromBufferAttribute(sectionData, next + j);
+      assert.ok(s.sub(t).length() < 1e-6);
     }
     // The recess and the neighboring tongue coincide all the way through.
     for (let j = 0; j < cutSize; j++) {
@@ -246,6 +265,12 @@ test("ring has open center, rounded walls, depth and one framebuffer throughout 
     for (const j of [sides / 4, (3 * sides) / 4]) {
       const lip = vertex(start + j);
       assert.ok(recess.length() + 0.015 < Math.hypot(lip.x, lip.y));
+      // Each piece extends 18 degrees beneath its neighbor, on both sides.
+      const turn = Math.atan2(
+        lip.x * recess.y - lip.y * recess.x,
+        lip.x * recess.x + lip.y * recess.y,
+      );
+      assert.ok(Math.abs(turn - Math.PI / 10) < 1e-6);
     }
     for (const [j, x, y] of seam) {
       const v = vertex(start + j).applyAxisAngle(new T.Vector3(0, 0, 1), (-arm * Math.PI) / 2);
@@ -256,8 +281,8 @@ test("ring has open center, rounded walls, depth and one framebuffer throughout 
         const a = vertex(row + j),
           b = vertex(row + sides - j);
         assert.ok(a.z > 0 && b.z < 0);
-        // A spiral cut must never introduce a hump or a groove along a piece.
-        assert.ok(Math.abs(a.z - 0.25 * Math.sin((2 * Math.PI * j) / sides)) < 1e-6);
+        const radius = sectionData.getX(row + j);
+        assert.ok(Math.abs(a.z - radius * Math.sin((2 * Math.PI * j) / sides)) < 1e-6);
         assert.ok(a.distanceTo(b.setZ(-b.z)) < 1e-6);
       }
     }

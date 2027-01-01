@@ -4,7 +4,7 @@
 
 <header class="liquid-header">
   <Logo />
-  <span>HYUNJIN KIM.</span>
+  <span>HYUNJIN KIM</span>
 </header>
 
 <style>
@@ -23,7 +23,7 @@
 
   span {
     font-size: var(--font-size-h6);
-    font-weight: 650;
+    font-weight: 750;
     line-height: var(--type-heading-leading);
     letter-spacing: var(--type-heading-tracking);
   }
