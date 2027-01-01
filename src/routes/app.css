@@ -13,6 +13,9 @@
   --content-gutter: var(--page-gutter);
   --content-padding-inline: calc(var(--content-gutter) + env(safe-area-inset-left, 0px))
     calc(var(--content-gutter) + env(safe-area-inset-right, 0px));
+
+  --section-spacing: clamp(160px, 20vh, 320px);
+
   --navigation-height: 52px;
   --navigation-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   --navigation-clearance: calc(var(--navigation-height) + var(--navigation-bottom) + 12px);
@@ -30,6 +33,18 @@
   --type-body-tracking: -0.032em;
   --type-heading-leading: 1.13;
   --type-heading-tracking: -0.05em;
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --section-spacing: clamp(120px, 15vh, 240px);
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --section-spacing: clamp(80px, 10vh, 160px);
+  }
 }
 
 @media (max-width: 520px) {
@@ -127,18 +142,23 @@
   h1 {
     font-size: var(--font-size-h1);
   }
+
   h2 {
     font-size: var(--font-size-h2);
   }
+
   h3 {
     font-size: var(--font-size-h3);
   }
+
   h4 {
     font-size: var(--font-size-h4);
   }
+
   h5 {
     font-size: var(--font-size-h5);
   }
+
   h6 {
     font-size: var(--font-size-h6);
   }
@@ -195,9 +215,14 @@
   min-height: var(--page-height);
   box-sizing: border-box;
   padding-inline: var(--content-padding-inline);
-  padding-block: var(--navigation-clearance);
+  padding-block: calc(var(--navigation-clearance) + var(--section-spacing));
+  row-gap: var(--section-spacing);
   gap: 24px;
   overflow-wrap: anywhere;
+}
+
+.page-section[data-scene="about"] {
+  row-gap: var(--section-spacing);
 }
 
 .page-section > h1 {

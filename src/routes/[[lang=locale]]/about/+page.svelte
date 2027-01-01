@@ -63,14 +63,13 @@
 <style>
   .about-layout {
     display: grid;
-    place-content: safe center;
-    justify-items: center;
-    padding-block: calc(var(--navigation-clearance) + 32px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    align-items: start;
+    text-align: left;
     gap: 64px;
   }
 
   .about-body {
-    max-width: 28em;
     line-height: var(--type-body-leading);
     word-break: keep-all;
     text-wrap: pretty;
@@ -78,12 +77,13 @@
 
   .experience-list {
     display: grid;
-    gap: 32px;
+    gap: 64px;
   }
 
   .experience-item {
     display: grid;
-    justify-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
     gap: 4px;
   }
 
@@ -92,17 +92,23 @@
     font-size: var(--font-size-label);
   }
 
+  .experience-item > span:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
   .interest-list {
     display: grid;
-    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 24px;
   }
 
   .interest-item {
     position: relative;
     display: grid;
-    place-items: center;
-    aspect-ratio: 16 / 9;
+    align-items: end;
+    aspect-ratio: 4 / 3;
     overflow: hidden;
     border-radius: 24px;
     isolation: isolate;
@@ -120,9 +126,69 @@
 
   .interest-content {
     display: grid;
-    justify-items: center;
+    justify-items: start;
     gap: 8px;
     padding: 24px;
     color: white;
+  }
+
+  @media (max-width: 1280px) {
+    .about-layout {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+      gap: 32px;
+    }
+
+    .experience-list {
+      gap: 48px;
+    }
+
+    .interest-list {
+      gap: 16px;
+    }
+
+    .interest-content {
+      padding: 16px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    .about-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .interest-item {
+      aspect-ratio: 3 / 4;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .about-layout {
+      gap: 24px;
+    }
+
+    .experience-list {
+      gap: 32px;
+    }
+
+    .experience-item {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .experience-item > span:last-child {
+      grid-area: auto;
+      justify-self: auto;
+    }
+
+    .interest-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .interest-item {
+      aspect-ratio: 16 / 9;
+    }
+
+    .interest-content {
+      padding: 24px;
+    }
   }
 </style>
