@@ -35,7 +35,7 @@ npm run dev
 
 ## 리소스 추가
 
-About 사진은 `static/images/interests/<키>.jpg`에 넣습니다. [assets.ts](src/lib/bootstrap/assets.ts)의 `interests`에 키와 파일 경로를 추가합니다. 한국어와 영어의 `pages.about.interests.items`는 같은 키로 문구만 관리합니다. 사진 순서는 `interests`가 결정합니다.
+About 사진은 `static/images/interests/`에 넣습니다. 한국어와 영어 JSON의 `pages.about.interests.items` 배열에 `interest`, `description`, `image`를 추가합니다. `image`에는 `images/interests/music.jpg`처럼 `static/` 기준 경로를 적습니다. 페이지와 사전 로더가 이 배열을 함께 사용합니다.
 
 루트 레이아웃의 캐시는 첫 화면 리소스와 함께 관심사 사진 전체를 미리 불러옵니다. About은 일반 Svelte `img`를 사용하며, 렌더러는 정적 이미지의 래스터를 재사용합니다. 홈 렌더러는 링, 기기에 맞는 지형 한 개, 하늘 모델, 두 조명을 준비합니다. GLB와 HDR의 파싱 결과는 유지하고 정점 데이터와 이미지 원본을 공유합니다. 렌더러가 수정하거나 해제할 객체는 렌더러별로 분리합니다. 로고와 링은 [같은 SVG](src/lib/assets/liquid-ring.svg)를 사용합니다.
 

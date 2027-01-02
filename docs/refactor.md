@@ -29,7 +29,7 @@
 
 ## 확인한 문제와 삭제 근거
 
-- 이전 About은 `cachedImage(src)`로 받은 노드를 `{@attach placePhoto(image)}`에서 직접 옮겼다. SSR과 재방문이 다른 DOM 경로를 탔다. 경력 날짜도 번역 항목의 순서와 별도 배열 인덱스에 묶여 있었다. 이제 Svelte가 `<img data-scene-image="static" {src} alt="" />`를 관리하고, 경력은 `{#each experience as { id, period } (id)}`로 렌더링하고 두 언어의 문구를 같은 `id`로 찾는다.
+- 이전 About은 `cachedImage(src)`로 받은 노드를 `{@attach placePhoto(image)}`에서 직접 옮겼다. SSR과 재방문이 다른 DOM 경로를 탔다. 경력 날짜도 번역 항목의 순서와 별도 배열 인덱스에 묶여 있었다. 이제 Svelte가 `<img data-scene-image="static" {src} alt="" />`를 관리하고, 경력은 현재 언어의 `experience.items` 배열을 `id` 기준으로 렌더링한다.
 - 이전 Hero 핸들은 리소스마다 로딩 함수를 호출해야 했다. `leaseHero(compact)`는 장면의 사용 권한을 부여하고, 선택된 지형·하늘·링·양쪽 환경맵의 요청을 함께 시작한다. 이미 폐기된 장면에는 늦게 도착한 원본으로 인스턴스를 만들지 않는다.
 - 기존 `transitioning`과 `showDestination`은 별도 writable이라 상태를 함께 변경해야 했다. 전환 단계 하나에서 두 값을 파생하도록 바꿨다.
 - 독립 플레이어와 `standalone/`은 사이트 렌더러에서 호출하지 않았다. 별도 백엔드와 플레이어 API를 유지하는 대신 실제 사이트 전환 경로를 남겼다. `tests/legacy/`의 캡처·live background·persistent 코드는 이미 삭제된 어댑터만 검사했으므로 함께 제거했다. 공통 전환 광학과 라이선스는 남겼다.
@@ -38,7 +38,7 @@
 
 | 이전 호출 | 이후 호출과 책임 |
 | --- | --- |
-| `getPreload().interests`, `cachedImage(src)` | `interests`는 `bootstrap/assets.ts`에서 가져온다. `asset(path)`는 사용 시점에 경로를 해석한다. `preload.decodeImage(src, image?)`는 URL 단위 디코딩을 공유하며 DOM을 옮기지 않는다. |
+| `getPreload().interests`, `cachedImage(src)` | 페이지와 사전 로더는 현재 언어의 `interests.items` 배열을 읽고 `interestImage(image)`로 경로를 해석한다. `preload.decodeImage(src, image?)`는 URL 단위 디코딩을 공유하며 DOM을 옮기지 않는다. |
 | `const { terrain, surface } = preload.loadHero(compact)`에서 Promise 소비 | `const hero = preload.leaseHero(compact)` 후 `hero.terrain`·`hero.skybox`·`hero.surface` Promise를 사용한다. `hero.lighting(dark)`는 현재 테마의 HDR 원본을 읽고 실패한 요청을 재시도할 수 있다. 장면을 폐기할 때 `hero.release()`를 호출한다. |
 | `createRing(invalidate, surfaceTexture)` | `createRing(invalidate, hero.surface)`에 이미 시작한 이미지 Promise를 전달한다. 링이 자기 텍스처를 만들고 해제한다. |
 | `transitioning.set(...)`, `showDestination.set(...)` | `setTransitionPhase("source")`처럼 전환 단계를 기록한다. 메뉴는 파생된 `showDestination`을 읽는다. |

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { messages } from "../src/lib/locale.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Group, Texture } from "three";
@@ -16,7 +18,7 @@ const hooks = registerHooks({
   },
 });
 const { createPreload } = await import("../src/lib/bootstrap/preload.ts");
-const { assets, interests } = await import("../src/lib/bootstrap/assets.ts");
+const { assets } = await import("../src/lib/bootstrap/assets.ts");
 hooks.deregister();
 
 function browser(t, fonts = Promise.resolve()) {
@@ -34,7 +36,18 @@ function browser(t, fonts = Promise.resolve()) {
   });
 }
 
-const interestURLs = interests.map(({ path }) => `/portfolio/${path}`);
+const interests = messages.ko.pages.about.interests.items;
+const interestURLs = interests.map(({ image }) => `/portfolio/${image}`);
+
+test("localized interest images exist and are unique within each list", () => {
+  for (const { pages } of Object.values(messages)) {
+    const images = pages.about.interests.items.map(({ image }) => image);
+    assert.equal(new Set(images).size, images.length);
+    for (const image of images) {
+      assert.ok(existsSync(new URL(`../static/${image}`, import.meta.url)), image);
+    }
+  }
+});
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -42,7 +55,7 @@ test("layout disposal suppresses late progress", async (t) => {
   const fonts = Promise.withResolvers();
   browser(t, fonts.promise);
   const preload = createPreload();
-  const ready = preload.preparePage(() => assert.fail("late progress"));
+  const ready = preload.preparePage(interests, () => assert.fail("late progress"));
   preload.dispose();
   fonts.resolve();
   await ready;
@@ -75,7 +88,7 @@ test("startup decodes every interest once when no photos are in the document", a
   const decode = t.mock.fn(async () => {});
   globalThis.Image = class { decode = decode; };
   const preload = createPreload();
-  const ready = preload.preparePage(() => {});
+  const ready = preload.preparePage(interests, () => {});
   await Promise.all(interestURLs.map((url) => preload.decodeImage(url)));
   assert.deepEqual(decode.mock.calls.map(({ this: image }) => new URL(image.src).pathname),
     interestURLs);
@@ -102,7 +115,7 @@ test("HTML fallback waits for fonts and eagerly decodes interests, reusing the d
   t.mock.method(HDRLoader.prototype, "loadAsync", () => assert.fail("HDR without Hero"));
   document.images.push(photo, broken, lazy);
   const progress = [];
-  const ready = preload.preparePage((value) => progress.push(value));
+  const ready = preload.preparePage(interests, (value) => progress.push(value));
   await settle();
   assert.deepEqual(progress, [20, 40, 60, 80]);
   assert.equal(await preload.decodeImage(photo.src), photo);
@@ -154,7 +167,7 @@ test("cached page resources settle without being decoded again", async (t) => {
   globalThis.Image = class { decode = decode; };
   await Promise.all(interestURLs.map((url) => preload.decodeImage(url)));
   const progress = [];
-  await preload.preparePage((value) => progress.push(value));
+  await preload.preparePage(interests, (value) => progress.push(value));
   assert.deepEqual(progress, [25, 50, 75, 100]);
   assert.equal(decode.mock.callCount(), 3);
   preload.dispose();

@@ -3,7 +3,7 @@ import { createContext } from "svelte";
 import { Mesh, Texture, type Group, type Material } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import { assets, interests } from "./assets.ts";
+import { assets, interestImage } from "./assets.ts";
 
 function cached<T>(cache: Map<string, Promise<T>>, url: string, load: () => Promise<T>) {
   const existing = cache.get(url);
@@ -35,10 +35,15 @@ export function createPreload() {
     });
   }
 
-  async function preparePage(onProgress: (percent: number) => void) {
+  async function preparePage(
+    interests: readonly { image: string }[],
+    onProgress: (percent: number) => void,
+  ) {
     if (disposed) return;
     const requests = new Set<Promise<unknown>>([document.fonts.ready]);
-    const photos = interests.map(({ path }) => new URL(asset(path), document.baseURI).href);
+    const photos = interests.map(
+      ({ image }) => new URL(interestImage(image), document.baseURI).href,
+    );
     for (const image of document.images) {
       const source = image.currentSrc || image.src;
       if (!source) continue;

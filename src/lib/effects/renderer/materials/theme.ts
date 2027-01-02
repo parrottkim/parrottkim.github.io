@@ -11,8 +11,10 @@ const themeDuration = 420;
 const inkThreshold = 0.56;
 
 // 테마가 도중에 바뀌어도 같은 색을 거치도록 하늘의 절대 위상을 사용한다.
-function glassInk(night: number) {
-  const progress = Math.max(0, Math.min(1, (night - 0.25) / 0.58));
+function glassInk(night: number, hero: boolean) {
+  // 긴 황혼에도 버튼 문구가 중간 회색에 머무는 시간은 짧게 유지한다.
+  const fade = hero ? (night - 0.51) / 0.1 : (night - 0.25) / 0.58;
+  const progress = Math.max(0, Math.min(1, fade));
   return progress * progress * (3 - 2 * progress);
 }
 
@@ -71,7 +73,8 @@ export class MaterialTheme {
       this.elapsed = Math.min(1, this.elapsed + deltaTime / themeDuration);
     }
 
-    const previousInk = glassInk(this.night);
+    const hero = sky !== undefined;
+    const previousInk = glassInk(this.night, hero);
     const progress = this.elapsed;
     const blend = sky === undefined ? progress * progress * (3 - 2 * progress) : progress;
     this.night = this.from + span * blend;
@@ -82,8 +85,8 @@ export class MaterialTheme {
       return true;
     }
 
-    const ink = glassInk(this.night);
-    const startInk = glassInk(this.from);
+    const ink = glassInk(this.night, hero);
+    const startInk = glassInk(this.from, hero);
     const labelBlend = target === startInk ? 1 : (ink - startInk) / (target - startInk);
     this.root.style.setProperty("--glass-icon", String(ink));
 

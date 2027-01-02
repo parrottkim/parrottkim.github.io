@@ -1,14 +1,8 @@
 import { surfaceRows } from "./params.ts";
 
 export const liquidGlass = /* wgsl */ `
-fn lens(pos: vec2f, box: vec4f, base: vec3f) -> vec3f {
-  let radius: f32 = min(box.z,box.w);
-  let delta: vec2f = pos-box.xy;
-  let segment: vec2f = box.zw-radius;
-  let radial: vec2f = delta-clamp(delta,-segment,segment);
-  let dist: f32 = length(radial)-radius;
+fn glassEdge(pos: vec2f, dist: f32, n: vec2f, radius: f32, base: vec3f) -> vec3f {
   if(dist>24.){return base;}
-  let n: vec2f = radial/max(.001,length(radial));
   let day: f32 = clamp((p[${surfaceRows.tint}].r*255.-48.)/200.,0.,1.);
 
   let gap: f32 = max(dist,0.);
@@ -38,4 +32,14 @@ fn lens(pos: vec2f, box: vec4f, base: vec3f) -> vec3f {
   glass=mix(glass,light,specular*(.5+.5*day));
   return mix(glass,outside,smoothstep(-.24,.36,dist));
 }
+fn lens(pos: vec2f, box: vec4f, base: vec3f) -> vec3f {
+  let radius: f32 = min(box.z,box.w);
+  let delta: vec2f = pos-box.xy;
+  let segment: vec2f = box.zw-radius;
+  let radial: vec2f = delta-clamp(delta,-segment,segment);
+  let dist: f32 = length(radial)-radius;
+  let n: vec2f = radial/max(.001,length(radial));
+  return glassEdge(pos,dist,n,radius,base);
+}
+
 `;

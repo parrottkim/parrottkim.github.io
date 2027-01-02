@@ -62,7 +62,7 @@
         console.warn("Portfolio startup timed out. Continuing with available resources.");
         reveal();
       }, 15_000);
-      void preload.preparePage((percent) => {
+      void preload.preparePage(language.text.pages.about.interests.items, (percent) => {
         if (loading) resourcePercent = percent;
       });
     }

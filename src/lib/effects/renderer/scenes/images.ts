@@ -75,6 +75,19 @@ function rasterize(
     width,
     height,
   );
+  const brightness = style.filter.match(/brightness\(([\d.]+)(%?)\)/);
+
+  if (brightness) {
+    const value = Number(brightness[1]) / (brightness[2] ? 100 : 1);
+
+    if (value < 1) {
+      context.save();
+      context.globalCompositeOperation = "source-atop";
+      context.fillStyle = `rgba(0, 0, 0, ${1 - value})`;
+      context.fillRect(0, 0, canvasWidth, canvasHeight);
+      context.restore();
+    }
+  }
   if (isStatic) {
     staticRasters.set(key, canvas);
     let bytes = 0;

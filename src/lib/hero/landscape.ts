@@ -163,7 +163,6 @@ export function createLandscape(
     const fov = Math.min(baseFov + 8 * portrait, T.MathUtils.radToDeg(maxVerticalFov));
     camera.fov = extendedFov(fov, visible, height);
     camera.updateProjectionMatrix();
-    sky.orient(viewOffset, right);
   }
 
   function updateCamera(now: number, motion: boolean) {

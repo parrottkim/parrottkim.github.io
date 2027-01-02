@@ -17,41 +17,52 @@
       },
       "experience": {
         "heading": "EXPERIENCE",
-        "items": {
-          "dan-tech-2024": {
+        "items": [
+          {
+            "id": "dan-tech-2024",
             "role": "소프트웨어 엔지니어",
-            "company": "단테크"
+            "company": "단테크",
+            "period": "2024.06 -"
           },
-          "safejibsa": {
+          {
+            "id": "safejibsa",
             "role": "프론트엔드 개발자",
-            "company": "안전집사"
+            "company": "안전집사",
+            "period": "2023.07 - 2024.04"
           },
-          "humilylab": {
+          {
+            "id": "humilylab",
             "role": "프론트엔드 개발자",
-            "company": "휴밀리랩"
+            "company": "휴밀리랩",
+            "period": "2022.07 - 2023.04"
           },
-          "dan-tech-2020": {
+          {
+            "id": "dan-tech-2020",
             "role": "소프트웨어 엔지니어",
-            "company": "단테크"
+            "company": "단테크",
+            "period": "2020.02 - 2022.07"
           }
-        }
+        ]
       },
       "interests": {
         "heading": "INTERESTS",
-        "items": {
-          "music": {
+        "items": [
+          {
             "interest": "Music",
-            "description": "좋아하는 음악을 들으며 하루의 속도를 늦춥니다."
+            "description": "좋아하는 음악을 들으며 하루의 속도를 늦춥니다.",
+            "image": "images/interests/music.jpg"
           },
-          "swimming": {
+          {
             "interest": "Swimming",
-            "description": "물속에서는 호흡과 움직임에만 집중합니다."
+            "description": "물속에서는 호흡과 움직임에만 집중합니다.",
+            "image": "images/interests/swimming.jpg"
           },
-          "gaming": {
+          {
             "interest": "Gaming",
-            "description": "게임 속 낯선 세계를 탐험하는 걸 좋아합니다."
+            "description": "게임 속 낯선 세계를 탐험하는 걸 좋아합니다.",
+            "image": "images/interests/gaming.jpg"
           }
-        }
+        ]
       }
     },
     "works": {

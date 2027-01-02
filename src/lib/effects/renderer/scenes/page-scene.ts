@@ -3,7 +3,7 @@ import { createLandscape } from "#lib/hero/landscape.ts";
 import type { Backend, Target, SceneBatch } from "../backends/types.ts";
 import type { RenderSize } from "../viewport.ts";
 import { MaterialTheme } from "../materials/theme.ts";
-import { surfaceParams, surfaceRows } from "../materials/params.ts";
+import { surfaceParams, surfaceRows, rectangleEnd } from "../materials/params.ts";
 import { layoutImages } from "./images.ts";
 import { GlyphAtlas } from "./text.ts";
 
@@ -19,6 +19,7 @@ export class PageScene {
   private active: Element | null = null;
   private landscape?: ReturnType<typeof createLandscape>;
   private atlas = new GlyphAtlas();
+  private initialDecodes = new WeakMap<HTMLImageElement, { url: string; settled: boolean }>();
   private staticRasters = new Map<string, HTMLCanvasElement>();
   private batch?: SceneBatch;
   private batchScrollTop = 0;
@@ -46,7 +47,7 @@ export class PageScene {
     const progress = this.introProgress;
     if (progress === undefined) return;
     params[surfaceRows.tint * 4 + 3] *= progress;
-    for (let i = surfaceRows.firstRectangle * 4; i < params.length; i += 4) {
+    for (let i = surfaceRows.firstRectangle * 4; i < rectangleEnd * 4; i += 4) {
       params[i + 2] *= progress;
       params[i + 3] *= progress;
     }
@@ -77,6 +78,36 @@ export class PageScene {
     this.schedule();
   };
 
+  // complete는 다운로드만 보장한다. 디코딩 전의 빈 캔버스를 캐시하지 않는다.
+  private imagesReady(root: Element) {
+    let ready = true;
+    for (const image of root.querySelectorAll<HTMLImageElement>("img[data-scene-image]")) {
+      const url = image.currentSrc || image.src;
+      if (!image.complete) {
+        ready = false;
+        continue;
+      }
+      if (!image.naturalWidth) continue;
+      const current = this.initialDecodes.get(image);
+      if (current?.url === url) {
+        if (!current.settled) ready = false;
+        continue;
+      }
+
+      ready = false;
+      const request = { url, settled: false };
+      this.initialDecodes.set(image, request);
+      const finish = () => {
+        request.settled = true;
+        if (this.active !== root || this.initialDecodes.get(image) !== request) return;
+        this.reflow();
+        this.schedule();
+      };
+      void this.preload.decodeImage(url, image).then(finish, finish);
+    }
+    return ready;
+  }
+
   render(root: Element, target: Target, frame: SceneFrame) {
     if (root !== this.active) {
       this.active = root;
@@ -84,15 +115,9 @@ export class PageScene {
     }
     if (!this.dirty) return this.state;
 
-    if (!this.isRevealed()) {
-      const images = root.querySelectorAll<HTMLImageElement>("img[data-scene-image]");
-      if (
-        document.fonts.status === "loading" ||
-        Array.from(images).some((image) => !image.complete)
-      ) {
-        this.dirty = false;
-        return (this.state = "waiting");
-      }
+    if (!this.isRevealed() && (document.fonts.status === "loading" || !this.imagesReady(root))) {
+      this.dirty = false;
+      return (this.state = "waiting");
     }
 
     const { now, deltaTime, reduced, extra } = frame;

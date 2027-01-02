@@ -236,7 +236,59 @@ try {
   await ssr.locator('nav a[href$="/works"]').click();
   await ssr.waitForURL("**/en/works");
   assert.equal(await ssr.locator("h1").innerText(), "Works");
+  // Some static hosts serve the same HTML at both /about and /about/.
+  for (const path of ["/about", "/ko/about", "/en/about"]) {
+    await ssr.route(path + "/", (route) =>
+      route.continue({ url: new URL(path, baseURL).href }),
+    );
+    await ssr.goto(path + "/");
+    await ssr.reload();
+    assert.equal(await ssrImages.count(), 3);
+    assert.ok(
+      await ssrImages.evaluateAll((images) => images.every((img) => img.naturalWidth > 0)),
+      path + "/",
+    );
+  }
   await ssr.close();
+
+  // A downloaded JPEG can be complete before its pixels are ready for drawImage.
+  const reload = await browser.newPage({ baseURL, reducedMotion: "reduce" });
+  await monitorTransfers(reload);
+  await reload.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    const gate = Promise.withResolvers();
+    window.releasePhotos = gate.resolve;
+    window.photos = { pending: 0, painted: {} };
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      if (!/\/(swimming|gaming)\.jpg$/.test(this.src)) return;
+      window.photos.pending++;
+      await gate.promise;
+    };
+    CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+      draw.call(this, image, ...args);
+      if (image instanceof HTMLImageElement && image.src.includes("/images/interests/")) {
+        const { width, height } = this.canvas;
+        window.photos.painted[image.src] = this.getImageData(width / 2, height / 2, 1, 1).data[3];
+      }
+    };
+  });
+  await reload.goto("/about");
+  await reload.reload();
+  await reload.waitForFunction(
+    () => window.photos.pending === 2 && document.fonts.status === "loaded",
+  );
+  await reload.waitForSelector("canvas[data-backend]", { state: "attached" });
+  await reload.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  assert.deepEqual(await reload.evaluate(() => window.photos.painted), {});
+  await reload.evaluate(() => window.releasePhotos());
+  await reload.waitForSelector("[data-painted]");
+  await reload.waitForSelector("#initial-loader", { state: "detached" });
+  assert.deepEqual(await reload.evaluate(() => Object.values(window.photos.painted)), [255, 255, 255]);
+  await reload.close();
 
   const timedOut = await browser.newPage({ baseURL, reducedMotion: "reduce" });
   await monitorTransfers(timedOut);

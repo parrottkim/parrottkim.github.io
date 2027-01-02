@@ -1,12 +1,11 @@
 import * as T from "three";
 import { atmosphere, ridgeBacklight, terrainLighting, twilightClock } from "./twilight.ts";
+import { cloudLayers } from "./clouds.ts";
 import { createSkyCycle } from "./sky-cycle.ts";
 
-export const lightDirection = new T.Vector3().setFromSphericalCoords(
-  1,
-  T.MathUtils.degToRad(90 - 17),
-  T.MathUtils.degToRad(-23),
-);
+const zenithAngle = T.MathUtils.degToRad(90 - 17);
+const azimuth = T.MathUtils.degToRad(-23);
+export const lightDirection = new T.Vector3().setFromSphericalCoords(1, zenithAngle, azimuth);
 
 type Lighting = T.WebGLCubeRenderTarget;
 
@@ -17,6 +16,7 @@ export function createSky(
   loadLighting: (dark: boolean) => Promise<T.Texture>,
 ) {
   const cycle = createSkyCycle(dark);
+  const diskDirection = lightDirection.clone();
   const progress = { value: Number(dark) };
   const sweep = { value: cycle.sweep };
   const viewportWidth = { value: 1 };
@@ -71,12 +71,12 @@ export function createSky(
         uniforms: {
           clouds: { value: panorama },
           ...twilightUniforms,
-          lightDirection: { value: lightDirection },
+          lightDirection: { value: diskDirection },
         },
         vertexShader: `
-          varying vec3 localRay, worldRay;
+          varying vec3 viewRay, worldRay;
           void main() {
-            localRay = position;
+            viewRay = mat3(modelViewMatrix) * position;
             worldRay = mat3(modelMatrix) * position;
             gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww;
           }
@@ -86,18 +86,18 @@ export function createSky(
           uniform sampler2D clouds;
           ${twilightClock}
           uniform vec3 lightDirection;
-          varying vec3 localRay, worldRay;
+          varying vec3 viewRay, worldRay;
           ${atmosphere}
+
+          ${cloudLayers}
+
           void main() {
-            // 구름이 면 단위로 꺾이지 않도록 픽셀마다 구면 좌표를 구한다.
-            vec3 ray = normalize(localRay);
-            vec2 uv = vec2(atan(ray.y, ray.x) / (2.0 * PI),
-                           asin(clamp(ray.z, -1.0, 1.0)) / PI) + 0.5;
-            vec2 texel = 1.0 / vec2(textureSize(clouds, 0));
-            vec2 flow = sin(31.0 * ray.xy + 17.0 * ray.z)
-                      + 0.45 * sin(73.0 * ray.yz - 41.0 * ray.x);
-            uv += smoothstep(0.02, 0.10, ray.z) * flow * texel * 6.0;
-            vec3 day = textureLod(clouds, uv, 2.4).rgb;
+            // 원근을 제거한 화면 평면에서 구름의 높이와 모양을 고정한다.
+            vec2 plane = viewRay.xy / -viewRay.z;
+            float travel = sweep * smoothstep(0.18, 0.82, progress);
+            float u = plane.x / (2.0 * PI) - 0.032 + travel;
+            float height = (plane.y + 0.15) / PI;
+            vec3 day = cloudSky(u, height);
 
             gl_FragColor = vec4(skyColor(day, normalize(worldRay)), 1.0);
             #include <colorspace_fragment>
@@ -109,13 +109,6 @@ export function createSky(
       mesh.renderOrder = -100;
     });
     dome.add(model);
-  }
-
-  function orient(viewOffset: T.Vector3, right: T.Vector3) {
-    // 파노라마에 포함된 플레어를 계곡 시야 밖으로 돌린다.
-    const forward = Math.atan2(-viewOffset.x, -viewOffset.z);
-    dome.rotation.set(0, forward - T.MathUtils.degToRad(220), 0);
-    dome.rotateOnWorldAxis(right, T.MathUtils.degToRad(-5));
   }
 
   async function load(isDark: boolean): Promise<Lighting | undefined> {
@@ -173,9 +166,9 @@ export function createSky(
       `
       directionalLight = directionalLights[ i ];
       directionalLight.color *= UNROLLED_LOOP_INDEX == 0 ? daylight : 1.0 - terrainNight;
-      directionalLight.color += moonColor * (UNROLLED_LOOP_INDEX == 0 ? 0.37 : 0.14) * moonlight;
+      directionalLight.color += moonColor * (UNROLLED_LOOP_INDEX == 0 ? 0.34 : 0.21) * moonlight;
       directionalLight.color += alpenglowColor * alpenglow
-        * (UNROLLED_LOOP_INDEX == 0 ? 1.8 : 0.52);`,
+        * (UNROLLED_LOOP_INDEX == 0 ? 1.35 : 0.58);`,
     )
     .replace(/getDirectionalLightInfo\([\s\S]*?(?=RE_Direct\()/, (sun) => sun + ridgeBacklight)
     .replace(
@@ -215,11 +208,14 @@ export function createSky(
           uniform vec3 moonColor, alpenglowColor;
           uniform samplerCube dawnLight, moonLight;
           float terrainNight;
+          vec3 terrainTint;
           vec4 skyLight(vec3 direction, float lod) {
-            if (terrainNight <= 0.0) return textureLod(dawnLight, direction, lod) * 0.55;
-            if (terrainNight >= 1.0) return textureLod(moonLight, direction, lod) * 0.105;
-            return mix(textureLod(dawnLight, direction, lod) * 0.55,
-                       textureLod(moonLight, direction, lod) * 0.105, terrainNight);
+            vec3 light = vec3(0.0);
+            if (terrainNight < 1.0)
+              light += textureLod(dawnLight, direction, lod).rgb * 0.51 * (1.0 - terrainNight);
+            if (terrainNight > 0.0)
+              light += textureLod(moonLight, direction, lod).rgb * vec3(0.09, 0.11, 0.14) * terrainNight;
+            return vec4(light * terrainTint, 1.0);
           }
           ${T.ShaderChunk.envmap_physical_pars_fragment.replaceAll("textureLod( envMap,", "skyLight(")}`,
         )
@@ -239,7 +235,6 @@ export function createSky(
     select,
     bind,
     attach,
-    orient,
     get animating() {
       return cycle.animating;
     },
@@ -251,7 +246,14 @@ export function createSky(
       viewportWidth.value = Math.max(1, renderer.domElement.width);
       sweep.value = cycle.sweep;
       progress.value = cycle.advance(now, motion);
-      return T.MathUtils.smoothstep(progress.value, 0.18, 0.93);
+      // 태양이 산 너머로 지고 달이 반대편에서 올라온다. 지형의 그림자 기준은 고정한다.
+      const angle = Math.PI * progress.value;
+      diskDirection.setFromSphericalCoords(
+        1,
+        zenithAngle + T.MathUtils.degToRad(19) * Math.sin(angle),
+        azimuth + T.MathUtils.degToRad(6) * Math.sin(2 * angle),
+      );
+      return T.MathUtils.smoothstep(progress.value, 0.08, 0.98);
     },
     dispose() {
       if (disposed) return;

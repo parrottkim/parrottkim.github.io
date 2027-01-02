@@ -1,3 +1,6 @@
+import { asset } from "$app/paths";
+import type { AssetPath } from "$app/types";
+
 export const assets = {
   ring: "images/image.png",
   terrain: "models/terrain.glb",
@@ -7,8 +10,6 @@ export const assets = {
   moonrise: "hdri/qwantani_moonrise_puresky_1k.hdr",
 } as const;
 
-export const interests = [
-  { key: "music", path: "images/interests/music.jpg" },
-  { key: "swimming", path: "images/interests/swimming.jpg" },
-  { key: "gaming", path: "images/interests/gaming.jpg" },
-] as const;
+export function interestImage(image: string) {
+  return asset(image as AssetPath);
+}

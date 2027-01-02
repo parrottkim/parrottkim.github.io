@@ -12,7 +12,10 @@ export const surfaceRows = {
   tint: 4, // RGB, glass opacity
   firstRectangle: 5, // center x/y, half width/height
 };
-export const surfaceRowCount = surfaceRows.firstRectangle + 3;
+export const rectangleEnd = surfaceRows.firstRectangle + 3;
+export const galleryStart = rectangleEnd;
+export const galleryCapacity = 7;
+export const surfaceRowCount = galleryStart + galleryCapacity * 2;
 export const surfaceByteLength = surfaceRowCount * 4 * Float32Array.BYTES_PER_ELEMENT;
 export const surfaceOffset = {
   landscape: surfaceRows.viewport * 4 + 2,
@@ -50,7 +53,7 @@ export function surfaceParams(
   const selector = pass === "controls" ? controlSelector : ".liquid-button";
   let offset = surfaceRows.firstRectangle * 4;
   for (const element of root.querySelectorAll(selector)) {
-    if (offset >= data.length) break;
+    if (offset >= rectangleEnd * 4) break;
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
     const halfWidth = rect.width / 2;
@@ -60,6 +63,21 @@ export function surfaceParams(
     data[offset + 2] = halfWidth;
     data[offset + 3] = halfHeight;
     offset += 4;
+  }
+  if (pass === "grid") {
+    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-gallery-glass]"))
+      .filter((card) => getComputedStyle(card).visibility !== "hidden")
+      .sort((a, b) => Number(a.dataset.galleryDepth) - Number(b.dataset.galleryDepth));
+    let index = galleryStart * 4;
+    for (const card of cards.slice(0, galleryCapacity)) {
+      const corners = card.querySelectorAll("[data-gallery-corner]");
+      if (corners.length !== 4) continue;
+      for (const corner of corners) {
+        const rect = corner.getBoundingClientRect();
+        data[index++] = rect.x;
+        data[index++] = rect.y + extra;
+      }
+    }
   }
   return data;
 }

@@ -7,6 +7,7 @@ globalThis.document = {
 };
 globalThis.getComputedStyle = () => ({
   borderTopLeftRadius: "0px",
+  filter: "none",
   objectFit: "cover",
   objectPosition: "50% 50%",
 });

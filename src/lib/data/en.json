@@ -17,41 +17,52 @@
       },
       "experience": {
         "heading": "EXPERIENCE",
-        "items": {
-          "dan-tech-2024": {
+        "items": [
+          {
+            "id": "dan-tech-2024",
             "role": "Software Engineer",
-            "company": "Dan-tech"
+            "company": "Dan-tech",
+            "period": "2024.06 -"
           },
-          "safejibsa": {
+          {
+            "id": "safejibsa",
             "role": "Frontend Developer",
-            "company": "Safejibsa"
+            "company": "Safejibsa",
+            "period": "2023.07 - 2024.04"
           },
-          "humilylab": {
+          {
+            "id": "humilylab",
             "role": "Frontend Developer",
-            "company": "Humilylab"
+            "company": "Humilylab",
+            "period": "2022.07 - 2023.04"
           },
-          "dan-tech-2020": {
+          {
+            "id": "dan-tech-2020",
             "role": "Software Engineer",
-            "company": "Dan-tech"
+            "company": "Dan-tech",
+            "period": "2020.02 - 2022.07"
           }
-        }
+        ]
       },
       "interests": {
         "heading": "INTERESTS",
-        "items": {
-          "music": {
+        "items": [
+          {
             "interest": "Music",
-            "description": "I slow down with a favorite record."
+            "description": "I slow down with a favorite record.",
+            "image": "images/interests/music.jpg"
           },
-          "swimming": {
+          {
             "interest": "Swimming",
-            "description": "In the water, I focus on my breath and each stroke."
+            "description": "In the water, I focus on my breath and each stroke.",
+            "image": "images/interests/swimming.jpg"
           },
-          "gaming": {
+          {
             "interest": "Gaming",
-            "description": "I love exploring unfamiliar worlds in games."
+            "description": "I love exploring unfamiliar worlds in games.",
+            "image": "images/interests/gaming.jpg"
           }
-        }
+        ]
       }
     },
     "works": {
